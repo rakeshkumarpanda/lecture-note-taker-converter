@@ -126,10 +126,22 @@ def test_fallback_moves_to_next_ai(tmp_path):
     assert w2.generate(lambda mode: llm.Request("x", [], tmp_path)) is None
 
 
+def fake_cli(tmp_path, body: str) -> Path:
+    """A stand-in `claude` command that works on Windows, Mac and Linux."""
+    script = tmp_path / "fake_claude.py"
+    script.write_text(body)
+    if os.name == "nt":
+        cmd = tmp_path / "claude.cmd"
+        cmd.write_text(f'@"{sys.executable}" "{script}" %*\r\n')
+        return cmd
+    exe = tmp_path / "claude"
+    exe.write_text(f"#!{sys.executable}\n" + body)
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    return exe
+
+
 def test_auto_order_prefers_claude_code(tmp_path, monkeypatch):
-    fake = tmp_path / "claude"
-    fake.write_text(f"""#!{sys.executable}
-import json, sys
+    fake = fake_cli(tmp_path, f"""import json, sys
 if sys.argv[1:3] == ['auth', 'status']:
     print(json.dumps({{"loggedIn": True, "authMethod": "claude.ai"}}))
     sys.exit(0)
@@ -137,7 +149,6 @@ prompt = sys.stdin.read()
 assert '-p' in sys.argv and '--tools' in sys.argv
 print(json.dumps({{"type": "result", "is_error": False, "result": "## From Claude\\n\\n- ok " + str(len(prompt))}}))
 """)
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     s = Settings(ollama_host="http://127.0.0.1:9")
@@ -148,9 +159,7 @@ print(json.dumps({{"type": "result", "is_error": False, "result": "## From Claud
 
 
 def test_claude_code_not_signed_in_falls_to_ollama(tmp_path, monkeypatch):
-    fake = tmp_path / "claude"
-    fake.write_text(f"#!{sys.executable}\nimport json\nprint(json.dumps({{'loggedIn': False}}))\n")
-    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    fake = fake_cli(tmp_path, "import json\nprint(json.dumps({'loggedIn': False}))\n")
     monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
 
     class Handler(http.server.BaseHTTPRequestHandler):

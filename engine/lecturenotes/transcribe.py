@@ -53,7 +53,7 @@ def transcribe(wav: str | Path, speaker: str, model_name: str = "auto", language
         progress.info(f"Loading speech model '{name}' on {device}. The first run downloads it once.")
     model = WhisperModel(name, device=device, compute_type=compute)
     seg_iter, info = model.transcribe(
-        str(wav),
+        _load_wav(wav),
         language=language or None,
         vad_filter=True,
         beam_size=5,
@@ -69,6 +69,24 @@ def transcribe(wav: str | Path, speaker: str, model_name: str = "auto", language
         if progress and total:
             progress.info(f"Transcribed {int(s.end)}s of {int(total)}s ({speaker})")
     return out
+
+
+def _load_wav(path: str | Path):
+    """Read our 16 kHz mono WAV straight into numpy. Skips PyAV, whose versions often clash."""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(path), "rb") as w:
+        if w.getsampwidth() != 2 or w.getnchannels() != 1:
+            return str(path)  # not our format: let faster-whisper decode it
+        frames = w.readframes(w.getnframes())
+        rate = w.getframerate()
+    audio = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+    if rate != 16000:
+        n = int(len(audio) * 16000 / rate)
+        audio = np.interp(np.linspace(0, len(audio), n, endpoint=False), np.arange(len(audio)), audio).astype(np.float32)
+    return audio
 
 
 def diarize(wav: str | Path, segments: list[Segment], progress: Progress | None = None) -> list[Segment]:
