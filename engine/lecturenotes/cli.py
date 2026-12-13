@@ -1,0 +1,137 @@
+"""Command line entry point.
+
+Examples:
+  lecturenotes process lecture.mp4 slides.pdf -o notes_out
+  lecturenotes process ~/LectureNotes/recordings/2026-12-13_1030 -o out --json
+  lecturenotes rebuild notes_out              # write the notes again from the saved transcript
+  lecturenotes doctor                         # show which parts are installed
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+from . import __version__, llm
+from .config import Settings
+from .progress import Progress
+
+
+def _settings(args) -> Settings:
+    return Settings.load(args.settings, backend=args.backend, depth=args.depth, whisper_model=args.whisper_model,
+                         language=args.language, notes_language=args.notes_language, ffmpeg=args.ffmpeg)
+
+
+def cmd_process(args) -> int:
+    from .pipeline import run
+
+    s = _settings(args)
+    prog = Progress(json_mode=args.json)
+    try:
+        run(args.inputs, args.out, s, prog, vendor_dir=args.vendor, keep_work=args.keep_work)
+    except SystemExit as exc:
+        prog.error(str(exc))
+        return 2
+    except Exception as exc:  # pragma: no cover - reported to the app
+        prog.error(f"{type(exc).__name__}: {exc}")
+        return 1
+    return 0
+
+
+def cmd_rebuild(args) -> int:
+    """Write the notes again from the transcript and slides already saved in a notes folder."""
+    from .pipeline import run
+
+    out = Path(args.folder)
+    s = _settings(args)
+    prog = Progress(json_mode=args.json)
+    inputs = [str(out / "transcript.json")] if (out / "transcript.json").exists() else []
+    slides = sorted((out / "assets").glob("slide_*.*")) if (out / "assets").exists() else []
+    tmp = out / ".rebuild_inputs"
+    tmp.mkdir(exist_ok=True)
+    for p in slides:
+        shutil.copyfile(p, tmp / p.name)
+    inputs += [str(tmp / p.name) for p in slides]
+    try:
+        shutil.rmtree(out / "assets", ignore_errors=True)
+        run(inputs, out, s, prog, vendor_dir=args.vendor)
+    except Exception as exc:
+        prog.error(f"{type(exc).__name__}: {exc}")
+        return 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    from . import media, ocr, transcribe
+
+    s = Settings.load(args.settings)
+    report = {"version": __version__}
+    try:
+        report["ffmpeg"] = media.find_ffmpeg(s.ffmpeg)
+    except Exception as exc:
+        report["ffmpeg"] = f"missing: {exc}"
+    report["speech_to_text"] = "ready" if transcribe.whisper_available() else "missing (pip install faster-whisper)"
+    report["ocr"] = "ready" if ocr.ocr_available() else "not installed (optional)"
+    report["libreoffice"] = shutil.which("soffice") or "not installed (optional, for PowerPoint pictures)"
+    report["yt_dlp"] = shutil.which("yt-dlp") or "not installed (optional, for web links)"
+    ais = {}
+    for name in ("claude-code", "ollama", "anthropic-api"):
+        be = llm.BACKENDS[name](s)
+        ok, why = be.available()
+        ais[name] = {"ready": ok, "detail": why, "label": be.label}
+    report["ai"] = ais
+    if args.json:
+        print(json.dumps(report))
+    else:
+        for k, v in report.items():
+            if k == "ai":
+                for n, d in v.items():
+                    print(f"{n:14s} {'ready' if d['ready'] else 'no':6s} {d['detail']}")
+            else:
+                print(f"{k:14s} {v}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="lecturenotes", description="Turn lectures into deep study notes.")
+    ap.add_argument("--version", action="version", version=__version__)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("--settings", help="JSON settings file")
+        p.add_argument("--backend", choices=["auto", "claude-code", "ollama", "anthropic-api", "none", "mock"])
+        p.add_argument("--depth", choices=["quick", "standard", "deep"])
+        p.add_argument("--whisper-model", dest="whisper_model")
+        p.add_argument("--language", help="spoken language code, for example en or hi; empty = detect")
+        p.add_argument("--notes-language", dest="notes_language", help="language to write the notes in")
+        p.add_argument("--ffmpeg")
+        p.add_argument("--vendor", help="folder with katex/ and mermaid.min.js for offline pages")
+        p.add_argument("--json", action="store_true", help="print progress as JSON lines")
+
+    p = sub.add_parser("process", help="make notes from files, links or a recording folder")
+    p.add_argument("inputs", nargs="+")
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("--keep-work", action="store_true")
+    common(p)
+    p.set_defaults(func=cmd_process)
+
+    p = sub.add_parser("rebuild", help="write the notes again from a finished notes folder")
+    p.add_argument("folder")
+    common(p)
+    p.set_defaults(func=cmd_rebuild)
+
+    p = sub.add_parser("doctor", help="check which parts are installed")
+    p.add_argument("--settings")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_doctor)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

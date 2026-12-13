@@ -1,0 +1,166 @@
+"""Speech to text with Whisper, running on the user's own computer."""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+from .model import Segment
+from .progress import Progress
+
+
+class TranscribeError(RuntimeError):
+    pass
+
+
+def pick_model(name: str) -> str:
+    if name and name != "auto":
+        return name
+    try:
+        import torch  # type: ignore
+        if torch.cuda.is_available():
+            return "large-v3"
+    except Exception:
+        pass
+    cpus = os.cpu_count() or 2
+    return "small" if cpus >= 8 else "base"
+
+
+def whisper_available() -> bool:
+    try:
+        import faster_whisper  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
+def transcribe(wav: str | Path, speaker: str, model_name: str = "auto", language: str = "",
+               progress: Progress | None = None, duration: float = 0.0) -> list[Segment]:
+    try:
+        from faster_whisper import WhisperModel
+    except Exception as exc:  # pragma: no cover - depends on install
+        raise TranscribeError("Speech to text needs faster-whisper. Run: pip install faster-whisper") from exc
+
+    name = pick_model(model_name)
+    device, compute = "cpu", "int8"
+    try:
+        import ctranslate2  # type: ignore
+        if ctranslate2.get_cuda_device_count() > 0:
+            device, compute = "cuda", "float16"
+    except Exception:
+        pass
+    if progress:
+        progress.info(f"Loading speech model '{name}' on {device}. The first run downloads it once.")
+    model = WhisperModel(name, device=device, compute_type=compute)
+    seg_iter, info = model.transcribe(
+        str(wav),
+        language=language or None,
+        vad_filter=True,
+        beam_size=5,
+        condition_on_previous_text=False,
+    )
+    total = duration or getattr(info, "duration", 0.0) or 0.0
+    out: list[Segment] = []
+    for s in seg_iter:
+        text = s.text.strip()
+        if not text:
+            continue
+        out.append(Segment(start=float(s.start), end=float(s.end), text=text, speaker=speaker))
+        if progress and total:
+            progress.info(f"Transcribed {int(s.end)}s of {int(total)}s ({speaker})")
+    return out
+
+
+def diarize(wav: str | Path, segments: list[Segment], progress: Progress | None = None) -> list[Segment]:
+    """Give each meeting segment a speaker label with pyannote, if installed."""
+    token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN")
+    try:
+        from pyannote.audio import Pipeline  # type: ignore
+    except Exception:
+        if progress:
+            progress.warn("Speaker labels skipped: pyannote.audio is not installed.")
+        return segments
+    if not token:
+        if progress:
+            progress.warn("Speaker labels skipped: set HF_TOKEN to a free Hugging Face token.")
+        return segments
+    pipe = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", use_auth_token=token)
+    diar = pipe(str(wav))
+    turns = [(t.start, t.end, label) for t, _, label in diar.itertracks(yield_label=True)]
+    names: dict[str, str] = {}
+    for seg in segments:
+        best, overlap = None, 0.0
+        for a, b, label in turns:
+            ov = min(b, seg.end) - max(a, seg.start)
+            if ov > overlap:
+                best, overlap = label, ov
+        if best:
+            names.setdefault(best, f"Speaker {len(names) + 1}")
+            seg.speaker = names[best]
+    return segments
+
+
+# ---------------------------------------------------------------- transcripts
+
+_TS = re.compile(r"(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})")
+
+
+def _secs(m: re.Match) -> float:
+    return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3)) + int(m.group(4)) / 1000
+
+
+def parse_subtitles(text: str, speaker: str = "Speaker") -> list[Segment]:
+    """Read SRT or WebVTT text into segments."""
+    out: list[Segment] = []
+    blocks = re.split(r"\n\s*\n", text.replace("\r\n", "\n"))
+    for block in blocks:
+        lines = [l for l in block.strip().split("\n") if l.strip()]
+        for i, line in enumerate(lines):
+            if "-->" in line:
+                times = list(_TS.finditer(line))
+                if len(times) < 2:
+                    times = list(re.finditer(r"(\d{1,2}):(\d{2})[,.](\d{1,3})", line))
+                    if len(times) < 2:
+                        break
+                    start = int(times[0].group(1)) * 60 + int(times[0].group(2)) + int(times[0].group(3)) / 1000
+                    end = int(times[1].group(1)) * 60 + int(times[1].group(2)) + int(times[1].group(3)) / 1000
+                else:
+                    start, end = _secs(times[0]), _secs(times[1])
+                body = " ".join(lines[i + 1:])
+                body = re.sub(r"<[^>]+>", "", body).strip()
+                spk = speaker
+                m = re.match(r"^([A-Z][\w .'-]{0,40}):\s+(.*)$", body)
+                if m:
+                    spk, body = m.group(1), m.group(2)
+                if body:
+                    out.append(Segment(start, end, body, spk))
+                break
+    return out
+
+
+def parse_plain_transcript(text: str) -> list[Segment]:
+    """Read a plain transcript. Lines like '00:12:01 Name: words' keep their time and name."""
+    out: list[Segment] = []
+    line_re = re.compile(r"^\[?(?:(\d{1,2}):)?(\d{1,2}):(\d{2})\]?\s*[-–]?\s*(?:([^:]{1,40}):\s+)?(.*)$")
+    pos = 0.0
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        m = line_re.match(line)
+        if m and m.group(5):
+            h = int(m.group(1) or 0)
+            t = h * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+            out.append(Segment(float(t), float(t), m.group(5).strip(), (m.group(4) or "Speaker").strip()))
+            pos = float(t)
+            continue
+        spk = "Speaker"
+        m2 = re.match(r"^([A-Z][\w .'-]{0,40}):\s+(.*)$", line)
+        if m2:
+            spk, line = m2.group(1), m2.group(2)
+        out.append(Segment(pos, pos, line, spk))
+    # fill end times
+    for a, b in zip(out, out[1:]):
+        if a.end <= a.start:
+            a.end = max(b.start, a.start)
+    return out

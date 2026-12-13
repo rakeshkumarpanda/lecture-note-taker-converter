@@ -1,0 +1,393 @@
+/* global api, LectureRecorder */
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+const state = {
+  info: null,
+  sourceId: null,
+  recorder: null,
+  bookmarks: [],
+  timer: null,
+  files: [],
+  busy: false,
+  lastResult: null,
+};
+
+function toast(msg, ms = 3500) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.remove('hidden');
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => t.classList.add('hidden'), ms);
+}
+
+function fmt(sec) {
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
+  return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ------------------------------------------------------------ tabs
+$$('.tab').forEach((b) => b.addEventListener('click', () => {
+  $$('.tab').forEach((x) => x.classList.toggle('active', x === b));
+  $$('.panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${b.dataset.tab}`));
+  if (b.dataset.tab === 'library') loadLibrary();
+  if (b.dataset.tab === 'record' && !state.recorder) loadSources();
+}));
+
+// ------------------------------------------------------------ AI badge
+async function refreshBadge() {
+  const badge = $('#ai-badge');
+  const r = await api.doctor();
+  if (!r.ok) {
+    badge.textContent = r.code === 'NO_PYTHON' ? 'Setup needed' : 'Engine problem';
+    badge.className = 'badge warn';
+    badge.title = r.error;
+    return r;
+  }
+  const ai = r.report.ai;
+  const settings = await api.getSettings();
+  const order = settings.backend === 'auto' ? ['claude-code', 'ollama', 'anthropic-api'] : [settings.backend];
+  const first = order.find((k) => ai[k] && ai[k].ready);
+  if (settings.backend === 'none') {
+    badge.textContent = 'Notes AI: off'; badge.className = 'badge warn';
+  } else if (first) {
+    badge.textContent = 'Notes AI: ' + { 'claude-code': 'Claude (subscription)', ollama: 'Free local AI', 'anthropic-api': 'Claude API' }[first];
+    badge.className = 'badge ok';
+    badge.title = ai[first].label + ' ' + ai[first].detail;
+  } else {
+    badge.textContent = 'No AI found: basic notes only';
+    badge.className = 'badge warn';
+    badge.title = Object.values(ai).map((a) => `${a.label}: ${a.detail}`).join('\n');
+  }
+  if (String(r.report.speech_to_text).startsWith('missing')) {
+    badge.textContent += ' · speech to text missing';
+    badge.className = 'badge warn';
+  }
+  return r;
+}
+
+// ------------------------------------------------------------ record tab
+async function loadSources() {
+  const box = $('#sources');
+  box.innerHTML = '<p class="muted">Looking for screens and windows…</p>';
+  let list = [];
+  try {
+    list = await api.listSources();
+  } catch (e) {
+    box.innerHTML = `<p class="muted">Could not list screens: ${esc(e.message)}.</p>`;
+    if (state.info && state.info.platform === 'darwin') {
+      box.innerHTML += '<button class="ghost" id="open-privacy">Open Screen Recording settings</button>';
+      $('#open-privacy').onclick = () => api.openPrivacy();
+    }
+    return;
+  }
+  box.innerHTML = '';
+  // Meeting windows first, then screens, then the rest
+  const isMeeting = (n) => /zoom|teams|meet|webex|skype|slack|discord|chrome|edge|firefox|safari/i.test(n);
+  list.sort((a, b) => (isMeeting(b.name) - isMeeting(a.name)) || (a.kind === 'screen' ? -1 : 1));
+  for (const s of list) {
+    const el = document.createElement('button');
+    el.className = 'source' + (s.id === state.sourceId ? ' selected' : '');
+    el.innerHTML = `<img src="${s.thumb}" alt=""><span title="${esc(s.name)}">${s.kind === 'screen' ? 'Whole screen: ' : ''}${esc(s.name)}</span>`;
+    el.onclick = () => {
+      state.sourceId = s.id;
+      $$('.source').forEach((x) => x.classList.toggle('selected', x === el));
+      updateStart();
+    };
+    box.appendChild(el);
+  }
+  if (!state.sourceId && list.length) {
+    const firstScreen = list.find((s) => s.kind === 'screen') || list[0];
+    state.sourceId = firstScreen.id;
+    const idx = list.indexOf(firstScreen);
+    box.children[idx].classList.add('selected');
+  }
+  updateStart();
+}
+
+function updateStart() {
+  $('#rec-start').disabled = !(state.sourceId && $('#consent').checked) || state.busy;
+  const hint = $('#rec-hint');
+  if (!$('#consent').checked) hint.textContent = 'Tick the box above to confirm everyone knows about the recording.';
+  else if (!state.sourceId) hint.textContent = 'Choose a screen or window.';
+  else hint.textContent = 'Tip: choosing the whole screen catches slides even when the meeting window moves.';
+}
+$('#consent').addEventListener('change', updateStart);
+$('#refresh-sources').onclick = loadSources;
+
+function setMicButton() {
+  const on = state.recorder && state.recorder.micOn;
+  const b = $('#mic-toggle');
+  b.classList.toggle('on', Boolean(on));
+  b.firstChild.textContent = on ? 'Mic is ON ' : 'Mic is off ';
+}
+
+async function startRecording() {
+  const micMode = (document.querySelector('input[name=mic]:checked') || {}).value || 'hotkey';
+  const rec = new LectureRecorder({
+    onLevel: (m, mic) => {
+      $('#meter-meeting').style.width = `${Math.round(m * 100)}%`;
+      $('#meter-mic').style.width = `${Math.round(mic * 100)}%`;
+    },
+  });
+  rec.onEnded = () => stopRecording(true);
+  try {
+    const r = await rec.start({ title: $('#rec-title').value.trim(), sourceId: state.sourceId, micMode });
+    state.recorder = rec;
+    state.bookmarks = [];
+    $('#bookmark-list').innerHTML = '';
+    $('#rec-setup').classList.add('hidden');
+    $('#rec-live').classList.remove('hidden');
+    setMicButton();
+    $('#mic-toggle').disabled = !r.hasMic;
+    state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); }, 500);
+    if (!r.hasMeetingAudio) {
+      toast('Computer sound could not be recorded on this system. Only the screen and your mic are recorded.', 7000);
+    }
+  } catch (e) {
+    await rec.stop().catch(() => {});
+    await api.abortRecording();
+    let msg = e.message || String(e);
+    if (/Permission|NotAllowed/i.test(msg)) {
+      msg = 'Permission was refused. Allow Screen Recording (and System Audio Recording on Mac) for this app, then try again.';
+    }
+    toast(msg, 8000);
+  }
+}
+
+async function stopRecording(makeNotes) {
+  const rec = state.recorder;
+  if (!rec) return;
+  state.recorder = null;
+  clearInterval(state.timer);
+  await rec.stop();
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed) });
+  $('#rec-live').classList.add('hidden');
+  $('#rec-setup').classList.remove('hidden');
+  if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
+  else toast('Recording saved. You can make notes from it later in "From files".');
+}
+
+function addBookmark() {
+  const rec = state.recorder;
+  if (!rec) return;
+  const label = $('#bookmark-label').value.trim() || 'Marked as important';
+  const time = Math.max(0, rec.elapsed() - 5); // the moment usually started a little earlier
+  state.bookmarks.push({ time, label });
+  $('#bookmark-label').value = '';
+  const li = document.createElement('li');
+  li.textContent = `${fmt(time)}  ${label}`;
+  $('#bookmark-list').appendChild(li);
+  toast('Moment marked');
+}
+
+$('#rec-start').onclick = startRecording;
+$('#rec-stop').onclick = () => stopRecording(true);
+$('#rec-stop-only').onclick = () => stopRecording(false);
+$('#bookmark').onclick = addBookmark;
+$('#mic-toggle').onclick = () => { if (state.recorder) { state.recorder.setMic(!state.recorder.micOn); setMicButton(); } };
+api.onHotkey((k) => {
+  if (!state.recorder) return;
+  if (k === 'mic') { state.recorder.setMic(!state.recorder.micOn); setMicButton(); toast(state.recorder.micOn ? 'Mic on' : 'Mic off', 1500); }
+  if (k === 'bookmark') addBookmark();
+  if (k === 'stop') stopRecording(true);
+});
+
+// ------------------------------------------------------------ files tab
+function renderFiles() {
+  const ul = $('#file-list');
+  ul.innerHTML = '';
+  state.files.forEach((f, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span>${esc(f)}</span>`;
+    const b = document.createElement('button');
+    b.className = 'link';
+    b.textContent = 'Remove';
+    b.onclick = () => { state.files.splice(i, 1); renderFiles(); };
+    li.appendChild(b);
+    ul.appendChild(li);
+  });
+  $('#files-go').disabled = !(state.files.length || $('#url').value.trim()) || state.busy;
+}
+function addFiles(paths) {
+  for (const p of paths) if (p && !state.files.includes(p)) state.files.push(p);
+  renderFiles();
+}
+const drop = $('#drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', (e) => addFiles(Array.from(e.dataTransfer.files).map((f) => api.pathOf(f))));
+$('#pick').onclick = async () => addFiles(await api.pickFiles());
+$('#url').addEventListener('input', renderFiles);
+$('#files-go').onclick = () => {
+  const inputs = [...state.files];
+  const url = $('#url').value.trim();
+  if (url) inputs.push(url);
+  runNotes(inputs, $('#files-title').value.trim());
+};
+
+// ------------------------------------------------------------ progress
+function showProgress() {
+  $('#progress').classList.remove('hidden');
+  $('#prog-title').textContent = 'Making your notes';
+  $('#prog-bar').style.width = '0%';
+  $('#prog-step').textContent = 'Starting';
+  $('#prog-log').innerHTML = '';
+  $('#prog-done').classList.add('hidden');
+  $('#prog-cancel').classList.remove('hidden');
+  $('#prog-close').classList.add('hidden');
+}
+function logLine(text, cls) {
+  const li = document.createElement('li');
+  li.textContent = text;
+  if (cls) li.className = cls;
+  const log = $('#prog-log');
+  log.appendChild(li);
+  log.scrollTop = log.scrollHeight;
+}
+api.onEngine((ev) => {
+  if (typeof ev.percent === 'number') $('#prog-bar').style.width = `${Math.max(2, ev.percent)}%`;
+  if (ev.type === 'step') $('#prog-step').textContent = ev.message;
+  else if (ev.type === 'warning') logLine(ev.message, 'warning');
+  else if (ev.type === 'error') logLine(ev.message, 'error');
+  else if (ev.type === 'info') logLine(ev.message);
+});
+
+async function runNotes(inputs, title) {
+  if (!inputs.length) return;
+  state.busy = true;
+  updateStart();
+  renderFiles();
+  showProgress();
+  const r = await api.makeNotes(inputs, title);
+  state.busy = false;
+  updateStart();
+  renderFiles();
+  $('#prog-cancel').classList.add('hidden');
+  $('#prog-close').classList.remove('hidden');
+  if (!r.ok) {
+    $('#prog-title').textContent = r.error === 'Cancelled' ? 'Cancelled' : 'Something went wrong';
+    $('#prog-step').textContent = r.code === 'NO_PYTHON'
+      ? 'The notes engine is not set up yet. Run the setup script from the guide, then try again. Your recording is saved.'
+      : r.error;
+    return;
+  }
+  const res = r.result;
+  state.lastResult = res;
+  $('#prog-bar').style.width = '100%';
+  $('#prog-title').textContent = 'Your notes are ready';
+  $('#prog-step').textContent = res.title;
+  const parts = [];
+  if (res.slides) parts.push(`${res.slides} slides`);
+  if (res.questions) parts.push(`${res.questions} questions from class`);
+  if (res.duration) parts.push(`${fmt(res.duration)} of speech`);
+  const who = res.ai_used && res.ai_used.length ? `Written by ${res.ai_used.join(' and ')}.` : 'No AI was used, so these are basic notes.';
+  $('#prog-summary').textContent = `${parts.join(', ')}. ${who}`;
+  $('#prog-done').classList.remove('hidden');
+  $('#dl-cards').classList.toggle('hidden', !res.flashcardsPath);
+  state.files = [];
+  $('#url').value = '';
+  renderFiles();
+}
+$('#prog-cancel').onclick = () => api.cancelNotes();
+$('#prog-close').onclick = () => $('#progress').classList.add('hidden');
+$('#dl-pdf').onclick = () => state.lastResult && api.saveAs(state.lastResult.pdf, `${(state.lastResult.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
+$('#open-html').onclick = () => state.lastResult && api.open(state.lastResult.html);
+$('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
+$('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf);
+
+// ------------------------------------------------------------ library
+async function loadLibrary() {
+  const box = $('#library');
+  const items = await api.library($('#lib-search').value);
+  if (!items.length) {
+    box.innerHTML = '<p class="muted">No notes yet. Record a class or add files to make your first notes.</p>';
+    return;
+  }
+  box.innerHTML = '';
+  for (const it of items) {
+    const card = document.createElement('div');
+    card.className = 'note-card';
+    const meta = [new Date(it.created).toLocaleString(), it.slides ? `${it.slides} slides` : '', it.questions ? `${it.questions} questions` : '']
+      .filter(Boolean).join(' · ');
+    card.innerHTML = `<div><h4>${esc(it.title || it.name)}</h4><div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
+    const actions = card.querySelector('.actions');
+    const btn = (label, fn, cls = 'ghost') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; actions.appendChild(b); };
+    btn('Download PDF', async () => {
+      let pdf = it.pdf;
+      if (!pdf) pdf = await api.pdfAgain(it.folder);
+      api.saveAs(pdf, `${(it.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
+    }, 'primary');
+    btn('Open', () => api.open(it.html));
+    if (it.flashcards) btn('Flashcards', () => api.saveAs(it.flashcards, 'flashcards.txt'));
+    btn('Folder', () => api.show(it.html));
+    box.appendChild(card);
+  }
+}
+let searchTimer;
+$('#lib-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLibrary, 250); });
+
+// ------------------------------------------------------------ settings
+const FIELDS = ['backend', 'depth', 'notesLanguage', 'spokenLanguage', 'whisperModel', 'ollamaModel', 'customInstructions', 'outputDir', 'pythonPath'];
+async function loadSettings() {
+  const s = await api.getSettings();
+  for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
+  $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
+  $('#s-apiKey').placeholder = s.hasApiKey ? 'Saved. Type a new key to replace, or clear and save to remove.' : 'sk-ant-…';
+  const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'hotkey'}"]`);
+  if (micRadio) micRadio.checked = true;
+}
+$('#s-save').onclick = async () => {
+  const patch = {};
+  for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) patch[f] = el.value.trim(); }
+  if (!patch.notesLanguage) patch.notesLanguage = 'English';
+  patch.includeTranscript = $('#s-includeTranscript').checked;
+  const key = $('#s-apiKey').value;
+  if (key) patch.apiKey = key;
+  await api.setSettings(patch);
+  $('#s-apiKey').value = '';
+  $('#s-saved').textContent = 'Saved';
+  setTimeout(() => { $('#s-saved').textContent = ''; }, 2000);
+  loadSettings();
+  refreshBadge();
+};
+$('#pick-out').onclick = async () => { const d = await api.pickFolder(); if (d) $('#s-outputDir').value = d; };
+$('#pick-py').onclick = async () => { const p = await api.pickPython(); if (p) $('#s-pythonPath').value = p; };
+$('#s-check').onclick = async () => {
+  const box = $('#doctor');
+  box.classList.remove('hidden');
+  box.textContent = 'Checking…';
+  const r = await refreshBadge();
+  if (!r.ok) { box.textContent = r.error; return; }
+  const rep = r.report;
+  const lines = [
+    `Notes engine        ready (version ${rep.version})`,
+    `Video and sound     ${String(rep.ffmpeg).startsWith('missing') ? rep.ffmpeg : 'ready'}`,
+    `Speech to text      ${rep.speech_to_text}`,
+    `Slide text reading  ${rep.ocr}`,
+    `PowerPoint pictures ${String(rep.libreoffice).includes('not installed') ? rep.libreoffice : 'ready'}`,
+    `Web video links     ${String(rep.yt_dlp).includes('not installed') ? rep.yt_dlp : 'ready'}`,
+    '',
+    ...Object.values(rep.ai).map((a) => `${a.ready ? 'READY ' : 'no    '} ${a.label}: ${a.detail}`),
+  ];
+  box.textContent = lines.join('\n');
+};
+document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('change', () => api.setSettings({ micMode: r.value })));
+
+// ------------------------------------------------------------ start
+(async function init() {
+  state.info = await api.info();
+  const mod = state.info.platform === 'darwin' ? 'Cmd' : 'Ctrl';
+  $$('.hk-mic').forEach((k) => { k.textContent = `${mod}+Shift+M`; });
+  $$('.hk-bm').forEach((k) => { k.textContent = `${mod}+Shift+B`; });
+  await loadSettings();
+  loadSources();
+  refreshBadge();
+  renderFiles();
+})();

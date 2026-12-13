@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; media-src 'self' blob: mediastream:">
+  <title>Lecture Notes Converter</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="icon.png" alt=""> Lecture Notes Converter</div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="record" role="tab">Record</button>
+      <button class="tab" data-tab="files" role="tab">From files</button>
+      <button class="tab" data-tab="library" role="tab">My notes</button>
+      <button class="tab" data-tab="settings" role="tab">Settings</button>
+    </nav>
+    <div id="ai-badge" class="badge" title="Which AI will write your notes">Checking AI…</div>
+  </header>
+
+  <main>
+    <!-- RECORD -->
+    <section id="tab-record" class="panel active">
+      <div id="rec-setup">
+        <h2>Record a class or meeting</h2>
+        <p class="muted">Works with Teams, Zoom, Google Meet, Webex and any other app. Nothing joins your call.
+          The app records your screen and your computer's sound. Your mic stays off unless you turn it on.</p>
+        <label class="field">Name this session (optional)
+          <input id="rec-title" type="text" placeholder="For example: Data Structures, week 5">
+        </label>
+        <div class="row-between">
+          <h3>What should be recorded?</h3>
+          <button id="refresh-sources" class="link">Refresh list</button>
+        </div>
+        <div id="sources" class="sources"></div>
+        <div class="options">
+          <label><input type="radio" name="mic" value="hotkey" checked> Mic only while I hold it on with the hotkey</label>
+          <label><input type="radio" name="mic" value="always"> Always include my mic</label>
+          <label><input type="radio" name="mic" value="off"> Never use my mic</label>
+        </div>
+        <label class="consent"><input id="consent" type="checkbox">
+          Everyone on this call knows it is being recorded, or I have the right to record it.</label>
+        <button id="rec-start" class="primary big" disabled>Start recording</button>
+        <p id="rec-hint" class="muted small"></p>
+      </div>
+
+      <div id="rec-live" class="hidden">
+        <div class="live-head">
+          <span class="dot"></span><span>Recording</span><span id="rec-timer" class="timer">00:00</span>
+        </div>
+        <p class="muted">You can minimise this window. Recording keeps going in the background.</p>
+        <div class="meters">
+          <div><span>Meeting sound</span><div class="meter"><div id="meter-meeting"></div></div></div>
+          <div><span>Your mic</span><div class="meter"><div id="meter-mic"></div></div></div>
+        </div>
+        <div class="live-actions">
+          <button id="mic-toggle" class="ghost">Mic is off <kbd class="hk-mic"></kbd></button>
+          <button id="bookmark" class="ghost">Mark this moment <kbd class="hk-bm"></kbd></button>
+        </div>
+        <label class="field">Quick note for this moment (optional)
+          <input id="bookmark-label" type="text" placeholder="For example: exam hint">
+        </label>
+        <ul id="bookmark-list" class="bookmarks"></ul>
+        <div class="live-actions">
+          <button id="rec-stop" class="danger big">Stop and make notes</button>
+          <button id="rec-stop-only" class="link">Stop without notes</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FILES -->
+    <section id="tab-files" class="panel">
+      <h2>Make notes from files</h2>
+      <p class="muted">Drop anything: audio, video, slides (PDF, PowerPoint), Word, text, subtitles,
+        transcripts or pictures. Add several files from the same lecture together.</p>
+      <div id="drop" class="drop" tabindex="0">
+        <strong>Drop files here</strong><span>or</span><button id="pick" class="ghost">Choose files</button>
+      </div>
+      <label class="field">Or paste a video link (YouTube and similar)
+        <input id="url" type="url" placeholder="https://">
+      </label>
+      <ul id="file-list" class="file-list"></ul>
+      <label class="field">Name (optional)<input id="files-title" type="text"></label>
+      <button id="files-go" class="primary big" disabled>Make notes</button>
+    </section>
+
+    <!-- LIBRARY -->
+    <section id="tab-library" class="panel">
+      <div class="row-between">
+        <h2>My notes</h2>
+        <input id="lib-search" type="search" placeholder="Search all notes">
+      </div>
+      <div id="library" class="library"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="panel">
+      <h2>Settings</h2>
+      <div class="grid">
+        <label class="field">Which AI writes the notes
+          <select id="s-backend">
+            <option value="auto">Automatic: Claude subscription first, free local AI if not</option>
+            <option value="claude-code">Claude Code (your Claude subscription)</option>
+            <option value="ollama">Free local AI (Ollama)</option>
+            <option value="anthropic-api">Claude API key</option>
+            <option value="none">No AI (organised transcript only)</option>
+          </select>
+        </label>
+        <label class="field">How deep
+          <select id="s-depth">
+            <option value="deep">Deep: proofs, worked steps, practice problems, side topics</option>
+            <option value="standard">Standard</option>
+            <option value="quick">Quick summary</option>
+          </select>
+        </label>
+        <label class="field">Write the notes in
+          <input id="s-notesLanguage" type="text" placeholder="English">
+        </label>
+        <label class="field">Spoken language (empty = detect)
+          <input id="s-spokenLanguage" type="text" placeholder="for example en, hi, es">
+        </label>
+        <label class="field">Speech model
+          <select id="s-whisperModel">
+            <option value="auto">Automatic</option><option value="tiny">Tiny (fastest)</option>
+            <option value="base">Base</option><option value="small">Small</option>
+            <option value="medium">Medium</option><option value="large-v3">Large (best, needs a strong computer)</option>
+          </select>
+        </label>
+        <label class="field">Local AI model (empty = best installed)
+          <input id="s-ollamaModel" type="text" placeholder="for example qwen3:8b">
+        </label>
+        <label class="field">Claude API key (optional, stored encrypted)
+          <input id="s-apiKey" type="password" placeholder="sk-ant-…">
+        </label>
+        <label class="field">Extra instructions for every note
+          <textarea id="s-customInstructions" rows="3" placeholder="For example: I am preparing for the GATE exam, add exam tips."></textarea>
+        </label>
+        <label class="field">Save notes in
+          <span class="inline"><input id="s-outputDir" type="text" readonly><button id="pick-out" class="ghost">Change</button></span>
+        </label>
+        <label class="field">Python (only if the app cannot find it)
+          <span class="inline"><input id="s-pythonPath" type="text" placeholder="found automatically"><button id="pick-py" class="ghost">Choose</button></span>
+        </label>
+        <label class="check"><input id="s-includeTranscript" type="checkbox"> Add the full transcript at the end</label>
+      </div>
+      <div class="row">
+        <button id="s-save" class="primary">Save</button>
+        <button id="s-check" class="ghost">Check setup</button>
+        <span id="s-saved" class="muted small"></span>
+      </div>
+      <pre id="doctor" class="doctor hidden"></pre>
+    </section>
+  </main>
+
+  <!-- PROGRESS -->
+  <div id="progress" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-body">
+      <h2 id="prog-title">Making your notes</h2>
+      <div class="bar"><div id="prog-bar"></div></div>
+      <p id="prog-step" class="step"></p>
+      <ul id="prog-log" class="log"></ul>
+      <div id="prog-done" class="hidden">
+        <p id="prog-summary"></p>
+        <div class="row">
+          <button id="dl-pdf" class="primary big">Download PDF</button>
+          <button id="open-html" class="ghost">Open notes</button>
+          <button id="dl-cards" class="ghost hidden">Download flashcards</button>
+          <button id="open-folder" class="ghost">Show folder</button>
+        </div>
+      </div>
+      <div class="row">
+        <button id="prog-cancel" class="link">Cancel</button>
+        <button id="prog-close" class="link hidden">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="recorder.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

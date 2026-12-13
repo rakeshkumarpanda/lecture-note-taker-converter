@@ -1,0 +1,47 @@
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { Store, safeName } = require('../lib/store');
+const { Settings } = require('../lib/settings');
+
+test('recording writes chunks and a session file', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const store = new Store(() => root);
+  const dir = store.startRecording('Week 1: Graphs!', ['screen', 'meeting', 'mic']);
+  assert.ok(dir.includes('Week_1_Graphs'));
+  store.writeChunk('screen', new Uint8Array([1, 2, 3]).buffer);
+  store.writeChunk('meeting', new Uint8Array([4]).buffer);
+  store.writeChunk('mic', new Uint8Array([5]).buffer);
+  const { session } = await store.stopRecording({ bookmarks: [{ time: 3, label: 'exam' }], micUsed: false });
+  assert.deepStrictEqual(Object.keys(session.files).sort(), ['meeting', 'screen']);
+  assert.ok(!fs.existsSync(path.join(dir, 'mic.webm')), 'unused mic track is deleted');
+  const saved = JSON.parse(fs.readFileSync(path.join(dir, 'session.json'), 'utf8'));
+  assert.strictEqual(saved.bookmarks[0].label, 'exam');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'screen.webm')).length, 3);
+});
+
+test('library lists and searches notes', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const folder = path.join(root, 'notes', '2026-01-01_Graphs');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, 'meta.json'), JSON.stringify({ title: 'Graph basics', html: 'notes.html', slides: 3 }));
+  fs.writeFileSync(path.join(folder, 'notes.md'), '# Graph basics\nDijkstra finds shortest paths.');
+  const store = new Store(() => root);
+  assert.strictEqual(store.library().length, 1);
+  assert.strictEqual(store.search('dijkstra').length, 1);
+  assert.strictEqual(store.search('fourier').length, 0);
+});
+
+test('settings keep the API key out of the public view and the engine file', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const s = new Settings(dir, null);
+  s.update({ apiKey: 'sk-test', depth: 'quick' });
+  assert.strictEqual(s.apiKey(), 'sk-test');
+  assert.strictEqual(s.publicView().hasApiKey, true);
+  assert.ok(!JSON.stringify(s.publicView()).includes('sk-test'));
+  assert.ok(!JSON.stringify(s.engineSettings()).includes('sk-test'));
+  assert.strictEqual(new Settings(dir, null).data.depth, 'quick');
+  assert.strictEqual(safeName('a/b:c d'), 'abc_d');
+});

@@ -1,0 +1,42 @@
+{
+  "name": "lecture-notes-converter",
+  "productName": "Lecture Notes Converter",
+  "version": "0.1.0",
+  "description": "Record any class or meeting and turn it into deep, plain-English study notes.",
+  "main": "main.js",
+  "license": "MIT",
+  "author": "Rakesh",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "render-pdf": "electron . --render-pdf",
+    "dist": "electron-builder",
+    "dist:mac": "electron-builder --mac",
+    "dist:win": "electron-builder --win"
+  },
+  "dependencies": {
+    "ffmpeg-static": "^5.2.0",
+    "katex": "^0.16.11",
+    "mermaid": "^11.4.1"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "io.github.rakeshkumarpanda.lecturenotes",
+    "files": ["main.js", "preload.js", "lib/**", "src/**", "package.json", "node_modules/**"],
+    "asarUnpack": ["node_modules/ffmpeg-static/**"],
+    "extraResources": [{ "from": "../engine", "to": "engine", "filter": ["lecturenotes/**", "pyproject.toml"] }],
+    "mac": {
+      "category": "public.app-category.education",
+      "target": ["dmg"],
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "The mic is used only when you press the mic hotkey, so your own questions reach the notes.",
+        "NSAudioCaptureUsageDescription": "Meeting sound is recorded so it can be turned into notes.",
+        "NSScreenCaptureUsageDescription": "The screen is recorded so slides can be added to your notes."
+      }
+    },
+    "win": { "target": ["nsis"] }
+  }
+}

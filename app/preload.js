@@ -1,0 +1,35 @@
+// The only bridge between the page and the main process.
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  info: () => ipcRenderer.invoke('app:info'),
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  setSettings: (patch) => ipcRenderer.invoke('settings:set', patch),
+  doctor: () => ipcRenderer.invoke('engine:doctor'),
+
+  listSources: () => ipcRenderer.invoke('sources:list'),
+  chooseSource: (id) => ipcRenderer.invoke('sources:choose', id),
+
+  startRecording: (title, kinds) => ipcRenderer.invoke('rec:start', { title, kinds }),
+  writeChunk: (kind, buf) => ipcRenderer.invoke('rec:chunk', kind, buf),
+  stopRecording: (info) => ipcRenderer.invoke('rec:stop', info),
+  abortRecording: () => ipcRenderer.invoke('rec:abort'),
+
+  makeNotes: (inputs, title) => ipcRenderer.invoke('notes:make', { inputs, title }),
+  cancelNotes: () => ipcRenderer.invoke('notes:cancel'),
+  pdfAgain: (folder) => ipcRenderer.invoke('notes:pdfAgain', folder),
+  library: (query) => ipcRenderer.invoke('library:list', query),
+
+  saveAs: (src, name) => ipcRenderer.invoke('file:saveAs', src, name),
+  open: (p) => ipcRenderer.invoke('file:open', p),
+  show: (p) => ipcRenderer.invoke('file:show', p),
+  pickFiles: () => ipcRenderer.invoke('dialog:pickFiles'),
+  pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
+  pickPython: () => ipcRenderer.invoke('dialog:pickPython'),
+  openPrivacy: () => ipcRenderer.invoke('open:privacySettings'),
+  openUrl: (u) => ipcRenderer.invoke('open:url', u),
+  pathOf: (file) => webUtils.getPathForFile(file),
+
+  onEngine: (fn) => ipcRenderer.on('engine:event', (_e, ev) => fn(ev)),
+  onHotkey: (fn) => ipcRenderer.on('hotkey', (_e, k) => fn(k)),
+});

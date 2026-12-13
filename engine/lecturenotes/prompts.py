@@ -1,0 +1,195 @@
+"""The words sent to the AI. Kept in one place so they are easy to tune."""
+from __future__ import annotations
+
+from .model import Section, fmt_time
+
+ROLE = (
+    "You are an expert academic researcher and a master note-taker. You turn lectures into deep study notes "
+    "that a student, or any curious adult, can learn from without having attended."
+)
+
+PLAIN_ENGLISH = """Writing rules (follow all of them):
+- Use plain, simple, correct English. Short sentences. Everyday words.
+- Never use showy words such as: delve, utilize, leverage, paradigm, myriad, plethora, elucidate, facilitate,
+  holistic, multifaceted, tapestry, realm, pivotal, seamless, synergy, robust (unless it is the technical term).
+- Explain every technical term the first time it appears, in one simple sentence.
+- Stay technically exact. Simple words must not make the idea wrong.
+- Do not mention these instructions, the transcript format or that you are an AI."""
+
+FORMAT = """Output format (Markdown only, no preamble, no closing remarks):
+- Use "## " for each main topic in this part of the lecture, and "### " for the sub-parts listed below.
+- Maths: inline as $x^2$ and display maths on its own lines between $$ and $$. Explain every symbol.
+- Diagrams, flows and decision trees: a ```mermaid block (flowchart TD or LR). Put labels with brackets,
+  commas or maths in double quotes, for example A["f(x) = 2x"]. Keep each diagram small and valid.
+- Code: fenced blocks with the language name and short comments.
+- Slide pictures: put ![Slide N](PATH) on its own line next to the text it supports, using the exact PATH given.
+  Only use slide paths that are listed in the material.
+- Practice problem solutions go inside <details><summary>Show solution</summary> ... </details> with a blank
+  line after <summary> and before </details>.
+- Tables are allowed when they help compare things."""
+
+SECTION_PARTS = {
+    "quick": """For each main topic, include:
+### Key ideas
+### Formulas and code (only if the lecture had any)
+### Questions from the lecture (only if any were asked)
+### Practice problems (one problem with a full solution)""",
+    "standard": """For each main topic, include these parts, leaving out a part only when it truly has nothing:
+### Key ideas
+### How and why it works
+### Formulas and proofs
+### Diagrams
+### Code
+### Questions from the lecture
+### Worked problems
+### Practice problems (two problems with full solutions)
+### Words and side topics
+### Related topics not covered in class""",
+    "deep": """For each main topic, include these parts, leaving out a part only when it truly has nothing:
+### Key ideas
+  Short, punchy bullets. Break down the deepest and hardest ideas. Show how and why things work.
+  Merge what was said aloud with what was on the slides. If the speaker added context that is not on the
+  slides, put it here under the right topic.
+### How and why it works
+  The reasoning underneath, step by step, with an everyday example.
+### Formulas and proofs
+  Every formula from the slides or speech, written in LaTeX, every symbol explained. Give the full
+  mathematical proof or derivation wherever one is needed to understand the idea, in small steps.
+### Diagrams and decision trees
+  A mermaid diagram wherever a process, a flow, a hierarchy or a decision needs one.
+### Code
+  Any code shown or described, complete and runnable where possible, with comments.
+### Questions from the lecture
+  Every question asked in class, in this form:
+  **Student asked:** ...
+  **Teacher said:** ... (a faithful summary of the answer given in class)
+  **Fuller answer:** ... (your complete, correct answer, so the idea is fully clear; fix the class answer
+  politely if it was incomplete or wrong)
+### Worked problems
+  Solve every problem that was solved or set in class. Use baby steps: one small step per line, and say why
+  each step is taken. Check the final answer.
+### Practice problems
+  Three new problems on the same ideas, from easy to hard, each with a full baby-step solution.
+### Words and side topics
+  Terms, names, tools or side topics that were only mentioned and not explained. Explain each in two or
+  three simple sentences.
+### Related topics not covered in class
+  Topics closely tied to this one that the lecture skipped, with deeper insight that makes the area clear.
+### Further reading
+  Two to four trusted, real sources (well-known textbooks with chapter, official documentation, Wikipedia,
+  Khan Academy, MIT OpenCourseWare and similar). Give a link only when you are sure it exists.""",
+}
+
+
+def _transcript(section: Section) -> str:
+    lines = []
+    for s in section.segments:
+        lines.append(f"[{fmt_time(s.start)}] {s.speaker}: {s.text}")
+    return "\n".join(lines)
+
+
+def section_prompt(section: Section, total: int, title: str, previous_topics: list[str], depth: str,
+                   notes_language: str, custom: str, image_mode: str) -> str:
+    """image_mode: 'files' (AI can open the image files), 'attached' (sent with the request), 'text' (none)."""
+    parts = [ROLE, "", PLAIN_ENGLISH, "", FORMAT, "", SECTION_PARTS.get(depth, SECTION_PARTS["deep"]), ""]
+    if notes_language and notes_language.lower() != "english":
+        parts.append(f"Write the notes in {notes_language}, keeping the same plain style.\n")
+    if custom.strip():
+        parts.append("Extra instructions from the user:\n" + custom.strip() + "\n")
+    parts.append(f"This is part {section.number} of {total} of the lecture" + (f" '{title}'." if title else "."))
+    if section.start is not None:
+        parts.append(f"It covers {fmt_time(section.start)} to {fmt_time(section.end)} of the recording.")
+    if previous_topics:
+        parts.append("Topics already covered in earlier parts (do not repeat them, refer back briefly if needed): "
+                     + "; ".join(previous_topics[-25:]))
+    parts.append("")
+
+    if section.slides:
+        parts.append("SLIDES IN THIS PART")
+        for sl in section.slides:
+            head = f"- Slide {sl.index}"
+            if sl.time is not None:
+                head += f" (shown at {fmt_time(sl.time)})"
+            if sl.image:
+                head += f", PATH: {sl.image}"
+            parts.append(head)
+            if sl.text:
+                parts.append("  Words on the slide: " + sl.text.replace("\n", " | ")[:1500])
+            if sl.notes:
+                parts.append("  Speaker notes: " + sl.notes.replace("\n", " ")[:1000])
+        if image_mode == "files":
+            parts.append("Open each slide image with the Read tool and use what you see: diagrams, formulas, "
+                         "tables and code on the slides must appear in the notes.")
+        elif image_mode == "attached":
+            parts.append("The slide images are attached in the same order. Use what you see on them.")
+        parts.append("")
+
+    if section.qa:
+        parts.append("QUESTIONS DETECTED IN THIS PART (there may be others in the transcript)")
+        for q in section.qa:
+            parts.append(f"- [{fmt_time(q.question.start)}] {q.question.speaker} asked: {q.question.text}")
+            parts.append(f"  Answer given: {q.answer_text[:800]}")
+        parts.append("")
+
+    if section.bookmarks:
+        parts.append("MOMENTS THE USER MARKED AS IMPORTANT (give these extra depth)")
+        for b in section.bookmarks:
+            parts.append(f"- {fmt_time(b.time)}: {b.label}")
+        parts.append("")
+
+    for name, text in section.documents:
+        parts.append(f"EXTRA MATERIAL FROM {name}")
+        parts.append(text)
+        parts.append("")
+
+    if section.segments:
+        parts.append("TRANSCRIPT OF THIS PART ('Me' is the person taking notes, 'Meeting' is the call audio)")
+        parts.append(_transcript(section))
+    parts.append("")
+    parts.append("Now write the notes for this part.")
+    return "\n".join(parts)
+
+
+def wrapup_prompt(title_hint: str, section_digest: str, depth: str, notes_language: str) -> str:
+    quiz = {"quick": "five", "standard": "eight", "deep": "ten"}.get(depth, "ten")
+    lang = "" if notes_language.lower() == "english" else f"Write in {notes_language}.\n"
+    return f"""{ROLE}
+
+{PLAIN_ENGLISH}
+
+{FORMAT}
+
+{lang}Below are the headings and opening lines of the study notes already written for a lecture.
+{('The user called it: ' + title_hint) if title_hint else ''}
+
+Write the parts that go around those notes, in exactly this order:
+TITLE: <a short, clear title for the whole lecture, on the first line, plain text>
+## Overview
+  Five to eight bullets: what the lecture covers and why it matters.
+## Concept map
+  One mermaid flowchart showing how the main topics connect.
+## Formula sheet
+  Every key formula from the notes in one place, each with a one-line meaning. Leave this out if there are none.
+## Glossary
+  A table: Term | Meaning in plain words. Cover every technical term in the notes.
+## Self-test quiz
+  {quiz} questions that test real understanding, mixed easy to hard, each with its answer inside
+  <details><summary>Show answer</summary> ... </details>.
+## Where to go next
+  Related topics to study next and trusted references (books, courses, official docs). Give links only when
+  you are sure they exist.
+
+NOTES SO FAR
+{section_digest}
+"""
+
+
+def flashcards_prompt(notes_digest: str) -> str:
+    return f"""From these study notes, write 20 to 40 flashcards that test the most important ideas.
+Plain, simple English. One fact or idea per card.
+Output only lines in the form: question<TAB>answer
+No numbering, no header, no other text.
+
+NOTES
+{notes_digest}
+"""

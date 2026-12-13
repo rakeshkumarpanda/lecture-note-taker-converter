@@ -1,0 +1,200 @@
+import http.server
+import json
+import os
+import stat
+import sys
+import threading
+from pathlib import Path
+
+import pymupdf as fitz
+import pytest
+from conftest import FFMPEG, write_video
+
+from lecturenotes import llm
+from lecturenotes.config import Settings
+from lecturenotes.pipeline import run
+from lecturenotes.progress import Silent
+
+needs_ffmpeg = pytest.mark.skipif(not FFMPEG, reason="ffmpeg not installed")
+
+
+def make_pdf(path: Path, pages: list[str]) -> Path:
+    doc = fitz.open()
+    for text in pages:
+        page = doc.new_page()
+        page.insert_text((72, 100), text, fontsize=24)
+        page.draw_rect(fitz.Rect(72, 200, 300, 400), color=(0, 0, 1))
+    doc.save(path)
+    return path
+
+
+def make_docx(path: Path) -> Path:
+    import docx
+
+    d = docx.Document()
+    d.add_paragraph("Reading list: Euclid's Elements, Book I, Proposition 47.")
+    d.save(path)
+    return path
+
+
+@needs_ffmpeg
+def test_full_run_with_mock_ai(tmp_path, fake_whisper):
+    video = write_video(tmp_path / "lecture.mp4", [("Pythagoras", 6), ("Proof", 8), ("Code", 8)])
+    pdf = make_pdf(tmp_path / "slides.pdf", ["Right triangles", "a^2 + b^2 = c^2"])
+    doc = make_docx(tmp_path / "reading.docx")
+    out = tmp_path / "out"
+    mock = llm.MockBackend()
+    meta = run([str(video), str(pdf), str(doc)], out, Settings(), Silent(), backend_override=mock)
+
+    md = (out / "notes.md").read_text()
+    html = (out / "notes.html").read_text()
+    assert meta["title"] == "Test Lecture"
+    assert md.startswith("# Test Lecture")
+    assert "## Overview" in md and "## Glossary" in md and "## Self-test quiz" in md
+    assert "## Topic 1" in md
+    assert "utilize" not in md                       # plain English pass ran
+    assert "## Appendix: full transcript" in md
+    assert "Student" in md
+    assert meta["slides"] == 5 and meta["questions"] >= 1
+    assert '<pre class="mermaid">' in html and 'class="math' in html
+    assert (out / "flashcards.txt").read_text().startswith("What is energy?\t")
+    for img in [l.split("](")[1].rstrip(")") for l in md.splitlines() if l.startswith("![")]:
+        assert (out / img).exists()
+    # The AI saw the slides, the questions and the reading list
+    first = mock.calls[0].prompt
+    assert "PATH: assets/slide_001.png" in first
+    assert "Why does it only work for right triangles?" in first
+    assert any("Euclid" in c.prompt for c in mock.calls)
+    assert not (out / ".work").exists()
+
+
+@needs_ffmpeg
+def test_recording_folder_with_mic_and_bookmarks(tmp_path, fake_whisper):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    write_video(rec / "screen.webm", [("Intro", 4), ("Details", 4)])
+    import subprocess
+    for name in ("meeting.webm", "mic.webm"):
+        subprocess.run([FFMPEG, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=300:duration=5",
+                        "-c:a", "libopus", str(rec / name)], check=True)
+    (rec / "session.json").write_text(json.dumps({
+        "title": "Networks week 3",
+        "files": {"meeting": "meeting.webm", "mic": "mic.webm", "screen": "screen.webm"},
+        "bookmarks": [{"time": 10, "label": "Exam hint"}]}))
+    out = tmp_path / "out"
+    mock = llm.MockBackend()
+    meta = run([str(rec)], out, Settings(), Silent(), backend_override=mock)
+    md = (out / "notes.md").read_text()
+    assert md.startswith("# Networks week 3")
+    assert "Exam hint" in md
+    assert "Me:** Can you repeat the formula" in md
+    assert meta["slides"] == 2
+    assert "MOMENTS THE USER MARKED" in mock.calls[0].prompt
+
+
+def test_no_ai_still_makes_notes(tmp_path):
+    srt = tmp_path / "class.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:04,000\nProf: Sorting puts items in order.\n\n"
+                   "2\n00:00:05,000 --> 00:00:08,000\nStudent: Why is merge sort stable?\n\n"
+                   "3\n00:00:09,000 --> 00:00:12,000\nProf: Because equal items keep their order when merged.\n")
+    out = tmp_path / "out"
+    meta = run([str(srt)], out, Settings(backend="none"), Silent())
+    md = (out / "notes.md").read_text()
+    assert "No AI was available" in md
+    assert "Why is merge sort stable?" in md and "### Questions from the lecture" in md
+    assert meta["ai_parts"] == 0 and (out / "notes.html").exists()
+
+
+class Boom(llm.Backend):
+    name = "boom"
+    label = "broken AI"
+
+    def available(self):
+        return True, ""
+
+    def generate(self, req):
+        raise llm.BackendError("down")
+
+
+def test_fallback_moves_to_next_ai(tmp_path):
+    notes = []
+    w = llm.FallbackWriter([Boom(), llm.MockBackend()], notes.append)
+    text = w.generate(lambda mode: llm.Request("This is part 1", [], tmp_path))
+    assert "Topic 1" in text and w.used == ["test AI"]
+    assert "broken AI failed" in notes[0]
+    w2 = llm.FallbackWriter([Boom()])
+    assert w2.generate(lambda mode: llm.Request("x", [], tmp_path)) is None
+
+
+def test_auto_order_prefers_claude_code(tmp_path, monkeypatch):
+    fake = tmp_path / "claude"
+    fake.write_text(f"""#!{sys.executable}
+import json, sys
+if sys.argv[1:3] == ['auth', 'status']:
+    print(json.dumps({{"loggedIn": True, "authMethod": "claude.ai"}}))
+    sys.exit(0)
+prompt = sys.stdin.read()
+assert '-p' in sys.argv and '--tools' in sys.argv
+print(json.dumps({{"type": "result", "is_error": False, "result": "## From Claude\\n\\n- ok " + str(len(prompt))}}))
+""")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    s = Settings(ollama_host="http://127.0.0.1:9")
+    chain = llm.resolve_chain(s)
+    assert [b.name for b in chain] == ["claude-code"]
+    out = chain[0].generate(llm.Request("hello", [], tmp_path))
+    assert out.startswith("## From Claude")
+
+
+def test_claude_code_not_signed_in_falls_to_ollama(tmp_path, monkeypatch):
+    fake = tmp_path / "claude"
+    fake.write_text(f"#!{sys.executable}\nimport json\nprint(json.dumps({{'loggedIn': False}}))\n")
+    fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, obj):
+            data = json.dumps(obj).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            self._send({"models": [{"name": "nomic-embed-text:latest"}, {"name": "llama3.2:3b"},
+                                   {"name": "qwen3:8b"}]})
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self._send({"message": {"content": f"<think>hmm</think>## Local\n\nmodel {body['model']}"}})
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        s = Settings(ollama_host=f"http://127.0.0.1:{srv.server_port}", anthropic_api_key="")
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        chain = llm.resolve_chain(s)
+        assert [b.name for b in chain] == ["ollama"]
+        assert chain[0].model == "qwen3:8b"
+        assert chain[0].generate(llm.Request("x", [], tmp_path)) == "## Local\n\nmodel qwen3:8b"
+    finally:
+        srv.shutdown()
+
+
+def test_cli_doctor_and_process(tmp_path, capsys):
+    from lecturenotes.cli import main
+
+    assert main(["doctor", "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert "claude-code" in report["ai"]
+    txt = tmp_path / "lecture_transcript.txt"
+    txt.write_text("[00:00:01] Prof: Hello.\n[00:00:04] Prof: Recursion calls itself.\n")
+    code = main(["process", str(txt), "-o", str(tmp_path / "o"), "--backend", "mock", "--json"])
+    lines = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
+    assert code == 0 and lines[-1]["type"] == "done"
+    assert lines[-1]["out_dir"].endswith("o")
