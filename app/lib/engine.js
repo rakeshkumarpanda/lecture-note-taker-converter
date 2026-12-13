@@ -105,9 +105,35 @@ class Engine {
   }
 
   run(inputs, outDir, onEvent) {
-    if (this.child) throw new Error('Notes are already being made. Wait for them to finish or cancel.');
     const args = ['process', ...inputs, '-o', outDir, '--json'];
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
+    return this._stream(args, onEvent);
+  }
+
+  rebuild(folder, onEvent) {
+    const args = ['rebuild', folder, '--json'];
+    if (this.vendorDir) args.push('--vendor', this.vendorDir);
+    return this._stream(args, onEvent);
+  }
+
+  ask(folder, question) {
+    const b = this._base(['ask', folder, question, '--json']);
+    const i = b.args.indexOf('--ffmpeg');
+    if (i >= 0) b.args.splice(i, 2);
+    return new Promise((resolve) => {
+      const child = spawn(b.cmd, b.args, { cwd: b.cwd, env: b.env });
+      let out = '';
+      child.stdout.on('data', (d) => { out += d.toString(); });
+      child.on('close', () => {
+        const last = out.trim().split('\n').pop() || '{}';
+        try { resolve(JSON.parse(last)); } catch (_) { resolve({ type: 'error', message: out.slice(-400) || 'No answer' }); }
+      });
+      child.on('error', (e) => resolve({ type: 'error', message: e.message }));
+    });
+  }
+
+  _stream(args, onEvent) {
+    if (this.child) throw new Error('Notes are already being made. Wait for them to finish or cancel.');
     const b = this._base(args);
     return new Promise((resolve, reject) => {
       const child = spawn(b.cmd, b.args, { cwd: b.cwd, env: b.env });

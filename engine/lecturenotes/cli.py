@@ -65,6 +65,34 @@ def cmd_rebuild(args) -> int:
     return 0
 
 
+def cmd_ask(args) -> int:
+    """Answer a question about a finished set of notes, using the same AI order."""
+    from . import prompts
+
+    folder = Path(args.folder)
+    notes = (folder / "notes.md").read_text(encoding="utf-8") if (folder / "notes.md").exists() else ""
+    transcript = (folder / "transcript.txt").read_text(encoding="utf-8") if (folder / "transcript.txt").exists() else ""
+    if not notes:
+        print(json.dumps({"type": "error", "message": "No notes found in that folder."}) if args.json
+              else "No notes found in that folder.")
+        return 2
+    s = _settings(args)
+    chain = llm.resolve_chain(s)
+    writer = llm.FallbackWriter(chain)
+    answer = writer.generate(lambda mode: llm.Request(prompts.ask_prompt(args.question, notes, transcript), [], folder))
+    if not answer:
+        msg = "No AI is available to answer. Sign in to Claude Code or start Ollama."
+        print(json.dumps({"type": "error", "message": msg}) if args.json else msg)
+        return 3
+    with open(folder / "questions_and_answers.md", "a", encoding="utf-8") as fh:
+        fh.write(f"\n\n## Q: {args.question}\n\n{answer.strip()}\n")
+    if args.json:
+        print(json.dumps({"type": "answer", "markdown": answer, "ai_used": writer.used}))
+    else:
+        print(answer)
+    return 0
+
+
 def cmd_doctor(args) -> int:
     from . import media, ocr, transcribe
 
@@ -123,6 +151,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("folder")
     common(p)
     p.set_defaults(func=cmd_rebuild)
+
+    p = sub.add_parser("ask", help="ask a question about finished notes")
+    p.add_argument("folder")
+    p.add_argument("question")
+    common(p)
+    p.set_defaults(func=cmd_ask)
 
     p = sub.add_parser("doctor", help="check which parts are installed")
     p.add_argument("--settings")

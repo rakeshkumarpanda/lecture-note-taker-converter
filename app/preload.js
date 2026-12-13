@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('api', {
   cancelNotes: () => ipcRenderer.invoke('notes:cancel'),
   pdfAgain: (folder) => ipcRenderer.invoke('notes:pdfAgain', folder),
   library: (query) => ipcRenderer.invoke('library:list', query),
+  recordings: () => ipcRenderer.invoke('recordings:list'),
+  remake: (folder) => ipcRenderer.invoke('notes:remake', folder),
+  ask: (folder, q) => ipcRenderer.invoke('notes:ask', folder, q),
 
   saveAs: (src, name) => ipcRenderer.invoke('file:saveAs', src, name),
   open: (p) => ipcRenderer.invoke('file:open', p),

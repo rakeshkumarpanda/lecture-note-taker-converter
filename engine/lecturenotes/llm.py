@@ -235,6 +235,11 @@ class MockBackend(Backend):
                     "| Energy | The ability to do work |\n\n## Self-test quiz\n\n1. What is energy?\n\n"
                     "<details><summary>Show answer</summary>\n\nThe ability to do work.\n\n</details>\n\n"
                     "## Where to go next\n\n- Physics basics\n")
+        if p.startswith("You are a careful professor checking study notes"):
+            body = p.split("NOTES TO CHECK\n", 1)[1].strip()
+            return body.replace("Idea from part", "Checked idea from part")
+        if "QUESTION\n" in p and "Answer the student's question" in p:
+            return "## Answer\n\nThe answer uses $a^2 + b^2 = c^2$. See **Topic 1**."
         if "flashcards" in p:
             return "What is energy?\tThe ability to do work.\nWhat is c?\tThe speed of light."
         import re

@@ -189,11 +189,20 @@ function runSmokeTest() {
   win.webContents.once('did-finish-load', async () => {
     try {
       for (let i = 0; i < 40 && !(await js("document.querySelectorAll('.source').length")); i++) await wait(250);
+      const shot = async (name) => {
+        if (!process.env.LNC_SCREENSHOTS) return;
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, `${name}.png`), img.toPNG());
+      };
+      await wait(1500);
+      await shot('1-record');
       await js("document.querySelector('#consent').click(); document.querySelector('#rec-title').value = 'Smoke test';");
       await js("document.querySelector('#rec-start').click()");
       for (let i = 0; i < 40 && (await js("document.querySelector('#rec-live').classList.contains('hidden')")); i++) await wait(250);
       if (await js("document.querySelector('#rec-live').classList.contains('hidden')")) throw new Error('recording did not start');
-      await wait(5000);
+      await wait(2500);
+      await shot('2-recording');
+      await wait(2500);
       await js("document.querySelector('#bookmark').click()");
       await wait(2000);
       await js("document.querySelector('#rec-stop').click()");
@@ -202,12 +211,22 @@ function runSmokeTest() {
         if (done) break;
         await wait(250);
       }
+      await shot('3-done');
       const title = await js("document.querySelector('#prog-title').textContent");
       const step = await js("document.querySelector('#prog-step').textContent");
       const log = await js("Array.from(document.querySelectorAll('#prog-log li')).map(l => l.textContent).join('\\n')");
       console.log(`SMOKE title=${title} step=${step}\n${log}`);
       const lib = store.library();
-      const ok = title === 'Your notes are ready' && lib.length && lib[0].pdf && fs.existsSync(lib[0].pdf);
+      let ok = title === 'Your notes are ready' && lib.length && lib[0].pdf && fs.existsSync(lib[0].pdf);
+      // Library, recordings list and "Ask about these notes"
+      await js("document.querySelector('#prog-close').click(); document.querySelector('[data-tab=library]').click()");
+      await wait(1500);
+      await shot('4-library');
+      const cards = await js("document.querySelectorAll('#library .note-card').length");
+      const recs = await js("document.querySelectorAll('#recordings .note-card').length");
+      const answer = await js(`api.ask(${JSON.stringify(lib[0] ? lib[0].folder : '')}, 'What is the main idea?')`);
+      console.log(`SMOKE library=${cards} recordings=${recs} ask=${answer && answer.type}`);
+      ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer';
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -273,6 +292,20 @@ ipcMain.handle('notes:make', async (_e, { inputs, title }) => {
     return { ok: false, error: e.message, code: e.code };
   }
 });
+ipcMain.handle('notes:remake', async (_e, folder) => {
+  try {
+    send('engine:event', { type: 'step', message: 'Writing the notes again', percent: 0 });
+    const done = await engine.rebuild(folder, (ev) => send('engine:event', ev));
+    const pdf = path.join(folder, 'notes.pdf');
+    await htmlToPdf(path.join(folder, 'notes.html'), pdf);
+    return { ok: true, result: { ...done, outDir: folder, pdf, html: path.join(folder, 'notes.html'),
+      flashcardsPath: done.flashcards ? path.join(folder, done.flashcards) : null } };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+});
+ipcMain.handle('notes:ask', (_e, folder, question) => engine.ask(folder, question));
+ipcMain.handle('recordings:list', () => store.recordings());
 ipcMain.handle('notes:cancel', () => engine.cancel());
 ipcMain.handle('notes:pdfAgain', async (_e, folder) => {
   const pdf = path.join(folder, 'notes.pdf');

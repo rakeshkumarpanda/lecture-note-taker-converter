@@ -137,9 +137,6 @@ class NotesWriter:
         self.s = settings
         self.p = progress
 
-    def _req(self, prompt: str, images: list[Path]):
-        return lambda mode: Request(prompt=prompt, images=images if mode == "attached" else [], workdir=self.out)
-
     def write_section(self, sec: Section, total: int, title: str, previous: list[str]) -> tuple[str, bool]:
         images = [self.out / s.image for s in sec.slides if s.image and (self.out / s.image).exists()]
 
@@ -151,7 +148,25 @@ class NotesWriter:
         text = self.w.generate(build)
         if not text:
             return basic_section(sec), False
-        return clean_ai_markdown(text, self.out), True
+        text = clean_ai_markdown(text, self.out)
+        if self._review_on():
+            self.p.info(f"Double-checking maths, proofs and answers in part {sec.number}")
+            checked = self.w.generate(lambda mode: Request(prompts.review_prompt(text), [], self.out))
+            if checked:
+                checked = clean_ai_markdown(checked, self.out)
+                # Guard against a cut-off answer: keep the first draft if much was lost.
+                if len(checked) >= 0.7 * len(text) and checked.count("```") % 2 == 0:
+                    text = checked
+        return text, True
+
+    def _review_on(self) -> bool:
+        mode = getattr(self.s, "review", "auto")
+        if mode == "on":
+            return True
+        if mode == "off":
+            return False
+        cur = self.w.current
+        return cur is not None and cur.name in ("claude-code", "anthropic-api") and self.s.depth == "deep"
 
     def build(self, m: Material, sections: list[Section]) -> dict:
         total = len(sections)

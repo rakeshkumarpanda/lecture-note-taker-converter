@@ -32,7 +32,7 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
     qa = find_qa(material.segments)
     sections = make_sections(material, qa, settings.max_section_chars)
     progress.info(f"Found {len(material.segments)} speech lines, {len(material.slides)} slides, "
-                  f"{len(qa)} questions, {len(sections)} parts.")
+                  f"{len(qa)} questions, {len(sections)} part{'' if len(sections) == 1 else 's'}.")
 
     # Save the raw material so the notes can be rebuilt without listening again.
     (out / "transcript.json").write_text(json.dumps(

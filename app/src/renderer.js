@@ -266,6 +266,10 @@ async function runNotes(inputs, title) {
   renderFiles();
   showProgress();
   const r = await api.makeNotes(inputs, title);
+  finishRun(r);
+}
+
+function finishRun(r) {
   state.busy = false;
   updateStart();
   renderFiles();
@@ -325,11 +329,68 @@ async function loadLibrary() {
       api.saveAs(pdf, `${(it.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
     }, 'primary');
     btn('Open', () => api.open(it.html));
+    btn('Ask', () => openAsk(it));
     if (it.flashcards) btn('Flashcards', () => api.saveAs(it.flashcards, 'flashcards.txt'));
-    btn('Folder', () => api.show(it.html));
+    btn('Markdown', () => api.saveAs(it.markdown, 'notes.md'));
+    btn('Remake', () => remake(it.folder), 'link');
+    btn('Folder', () => api.show(it.html), 'link');
+    box.appendChild(card);
+  }
+  loadRecordings();
+}
+
+async function loadRecordings() {
+  const box = $('#recordings');
+  const recs = await api.recordings();
+  if (!recs.length) { box.innerHTML = '<p class="muted">No recordings yet.</p>'; return; }
+  box.innerHTML = '';
+  for (const r of recs) {
+    const card = document.createElement('div');
+    card.className = 'note-card';
+    const when = r.started ? new Date(r.started).toLocaleString() : '';
+    const meta = [when, r.duration ? fmt(r.duration) : '', `${r.sizeMb} MB`].filter(Boolean).join(' · ');
+    card.innerHTML = `<div><h4>${esc(r.title)}${r.unfinished ? '<span class="tag">stopped early</span>' : ''}</h4>` +
+      `<div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
+    const actions = card.querySelector('.actions');
+    const b1 = document.createElement('button');
+    b1.className = 'primary'; b1.textContent = 'Make notes';
+    b1.onclick = () => runNotes([r.folder], r.title);
+    const b2 = document.createElement('button');
+    b2.className = 'link'; b2.textContent = 'Folder';
+    b2.onclick = () => api.show(r.folder);
+    actions.append(b1, b2);
     box.appendChild(card);
   }
 }
+
+async function remake(folder) {
+  state.busy = true;
+  showProgress();
+  $('#prog-title').textContent = 'Writing the notes again with your current settings';
+  const r = await api.remake(folder);
+  finishRun(r);
+}
+
+let askFolder = null;
+function openAsk(it) {
+  askFolder = it.folder;
+  $('#ask-title').textContent = it.title || it.name;
+  $('#ask-answer').textContent = '';
+  $('#ask-sheet').classList.remove('hidden');
+  $('#ask-q').focus();
+}
+$('#ask-close').onclick = () => $('#ask-sheet').classList.add('hidden');
+$('#ask-go').onclick = async () => {
+  const q = $('#ask-q').value.trim();
+  if (!q || !askFolder) return;
+  $('#ask-go').disabled = true;
+  $('#ask-answer').textContent = 'Thinking…';
+  const r = await api.ask(askFolder, q);
+  $('#ask-go').disabled = false;
+  $('#ask-answer').textContent = r.type === 'answer'
+    ? r.markdown + '\n\n(Saved in questions_and_answers.md in the notes folder.)'
+    : r.message || 'No answer';
+};
 let searchTimer;
 $('#lib-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLibrary, 250); });
 

@@ -75,3 +75,7 @@ main { max-width: 980px; margin: 0 auto; padding: 1.4rem 1.2rem 3rem; }
 .log .error { color: var(--danger); }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #202124; color: #fff; padding: .6rem 1rem; border-radius: 8px; z-index: 20; }
 @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+.section-gap { margin-top: 2rem; }
+.answer { white-space: pre-wrap; background: #f6f8fa; border-radius: 8px; padding: .8rem; margin-top: .8rem; max-height: 50vh; overflow-y: auto; }
+.answer:empty { display: none; }
+.tag { font-size: .75rem; background: #fef7e0; color: var(--warn); border-radius: 999px; padding: 0 .5rem; margin-left: .4rem; }

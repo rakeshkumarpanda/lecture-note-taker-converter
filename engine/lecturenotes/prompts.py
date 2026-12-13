@@ -193,3 +193,41 @@ No numbering, no header, no other text.
 NOTES
 {notes_digest}
 """
+
+
+def review_prompt(notes_md: str) -> str:
+    return f"""You are a careful professor checking study notes before students use them for an exam.
+
+Check every fact, formula, symbol, proof step, worked solution, practice answer, code sample and diagram.
+Fix every mistake in place. Fill any step that was skipped in a proof or worked solution.
+Make sure every mermaid diagram is valid mermaid syntax.
+Keep everything that is already correct exactly as it is, in the same Markdown format, including image
+lines and <details> blocks. Do not add commentary about what you changed.
+
+{PLAIN_ENGLISH}
+
+Return only the full corrected notes.
+
+NOTES TO CHECK
+{notes_md}
+"""
+
+
+def ask_prompt(question: str, notes_md: str, transcript: str) -> str:
+    return f"""{ROLE}
+
+{PLAIN_ENGLISH}
+
+Answer the student's question using the lecture notes and transcript below first. If they do not cover it,
+answer from your own knowledge and say that this part was not in the lecture. Use Markdown, $...$ for maths,
+and small baby steps for any calculation. Point to the part of the notes that helps, by its heading.
+
+QUESTION
+{question}
+
+NOTES
+{notes_md[:60000]}
+
+TRANSCRIPT (may be cut)
+{transcript[:40000]}
+"""

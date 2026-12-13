@@ -35,7 +35,7 @@
         </div>
         <div id="sources" class="sources"></div>
         <div class="options">
-          <label><input type="radio" name="mic" value="hotkey" checked> Mic only while I hold it on with the hotkey</label>
+          <label><input type="radio" name="mic" value="hotkey" checked> Mic only when I switch it on with the hotkey</label>
           <label><input type="radio" name="mic" value="always"> Always include my mic</label>
           <label><input type="radio" name="mic" value="off"> Never use my mic</label>
         </div>
@@ -92,6 +92,9 @@
         <input id="lib-search" type="search" placeholder="Search all notes">
       </div>
       <div id="library" class="library"></div>
+      <h3 class="section-gap">Recordings</h3>
+      <p class="muted small">Every recording is kept here, even if the app closed early. Make notes from any of them again.</p>
+      <div id="recordings" class="library"></div>
     </section>
 
     <!-- SETTINGS -->
@@ -173,6 +176,22 @@
         <button id="prog-cancel" class="link">Cancel</button>
         <button id="prog-close" class="link hidden">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- ASK -->
+  <div id="ask-sheet" class="sheet hidden" role="dialog" aria-modal="true">
+    <div class="sheet-body">
+      <h2>Ask about these notes</h2>
+      <p id="ask-title" class="muted"></p>
+      <label class="field">Your question
+        <textarea id="ask-q" rows="3" placeholder="For example: Why does the proof need the right angle?"></textarea>
+      </label>
+      <div class="row">
+        <button id="ask-go" class="primary">Ask</button>
+        <button id="ask-close" class="link">Close</button>
+      </div>
+      <div id="ask-answer" class="answer"></div>
     </div>
   </div>
 

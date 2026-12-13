@@ -36,6 +36,10 @@ class Store {
       streams[k] = fs.createWriteStream(path.join(dir, files[k]));
     }
     this.rec = { dir, title, files, streams, started: Date.now() };
+    // Written now, so a crash or power cut still leaves a folder the engine can read.
+    fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({
+      title: title || '', started: new Date().toISOString(), files, bookmarks: [], unfinished: true,
+    }, null, 2));
     return dir;
   }
 
@@ -97,6 +101,7 @@ class Store {
           created: fs.statSync(metaFile).mtimeMs,
           pdf: fs.existsSync(pdf) ? pdf : null,
           html: path.join(folder, meta.html || 'notes.html'),
+          markdown: path.join(folder, 'notes.md'),
           flashcards: meta.flashcards ? path.join(folder, meta.flashcards) : null,
           aiUsed: meta.ai_used || [],
           slides: meta.slides,
@@ -106,6 +111,25 @@ class Store {
       } catch (_) { /* skip broken folders */ }
     }
     return items.sort((a, b) => b.created - a.created);
+  }
+
+  recordings() {
+    const dir = path.join(this.root, 'recordings');
+    if (!fs.existsSync(dir)) return [];
+    const out = [];
+    for (const name of fs.readdirSync(dir)) {
+      const folder = path.join(dir, name);
+      const f = path.join(folder, 'session.json');
+      if (!fs.existsSync(f) || (this.rec && this.rec.dir === folder)) continue;
+      try {
+        const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+        let size = 0;
+        for (const file of fs.readdirSync(folder)) size += fs.statSync(path.join(folder, file)).size;
+        out.push({ folder, name, title: s.title || name, started: s.started, duration: s.duration || null,
+          unfinished: Boolean(s.unfinished), sizeMb: Math.round(size / 1e5) / 10 });
+      } catch (_) { /* skip */ }
+    }
+    return out.sort((a, b) => String(b.started).localeCompare(String(a.started)));
   }
 
   search(query) {

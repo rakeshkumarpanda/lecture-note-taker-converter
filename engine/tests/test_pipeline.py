@@ -198,3 +198,21 @@ def test_cli_doctor_and_process(tmp_path, capsys):
     lines = [json.loads(l) for l in capsys.readouterr().out.splitlines()]
     assert code == 0 and lines[-1]["type"] == "done"
     assert lines[-1]["out_dir"].endswith("o")
+
+
+def test_review_pass_and_ask(tmp_path, capsys):
+    from lecturenotes.cli import main
+
+    srt = tmp_path / "class.srt"
+    srt.write_text("1\n00:00:01,000 --> 00:00:04,000\nProf: Triangles have three sides.\n")
+    out = tmp_path / "out"
+    mock = llm.MockBackend()
+    run([str(srt)], out, Settings(review="on"), Silent(), backend_override=mock)
+    md = (out / "notes.md").read_text()
+    assert "Checked idea from part 1" in md
+    assert any(c.prompt.startswith("You are a careful professor") for c in mock.calls)
+
+    assert main(["ask", str(out), "Why is c longest?", "--backend", "mock", "--json"]) == 0
+    ans = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert ans["type"] == "answer" and "a^2" in ans["markdown"]
+    assert "Why is c longest?" in (out / "questions_and_answers.md").read_text()

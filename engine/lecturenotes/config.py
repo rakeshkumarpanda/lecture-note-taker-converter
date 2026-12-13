@@ -31,6 +31,8 @@ class Settings:
     include_transcript: bool = True            # add full transcript as an appendix
     include_flashcards: bool = True
     plain_english_pass: bool = True
+    # Second AI pass that checks maths, proofs and answers. auto = on for Claude, off for slow local AI.
+    review: str = "auto"                       # auto, on, off
     custom_instructions: str = ""              # extra words added to the prompt
 
     ffmpeg: str = ""                           # path to ffmpeg; empty = search PATH
