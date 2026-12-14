@@ -29,6 +29,7 @@ const DEFAULTS = {
   apiKeyEnc: '',
   geminiKeyEnc: '',
   welcomed: false,
+  toured: false,
 };
 
 class Settings {

@@ -242,6 +242,8 @@ $('#welcome-done').onclick = async () => {
   await api.setSettings({ welcomed: true });
   $('#welcome').classList.add('hidden');
   refreshBadge();
+  const s = await api.getSettings();
+  if (!s.toured && window.startTour) window.startTour();
 };
 
 // ------------------------------------------------------------ record tab
@@ -677,6 +679,7 @@ document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('
 // ------------------------------------------------------------ start
 (async function init() {
   state.info = await api.info();
+  window.__platform = state.info.platform;
   const mod = state.info.platform === 'darwin' ? 'Cmd' : 'Ctrl';
   $$('.hk-mic').forEach((k) => { k.textContent = `${mod}+Shift+M`; });
   $$('.hk-bm').forEach((k) => { k.textContent = `${mod}+Shift+B`; });
@@ -686,4 +689,5 @@ document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('
   renderFiles();
   const s = await api.getSettings();
   if (!s.welcomed && !state.info.smoke) showWelcome();
+  else if (!s.toured && !state.info.smoke && window.startTour) window.startTour();
 })();

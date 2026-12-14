@@ -107,3 +107,12 @@ main { max-width: 980px; margin: 0 auto; padding: 1.4rem 1.2rem 3rem; }
 .ai-card .pick { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; font-size: .8rem; color: var(--muted); }
 .ai-card .pick label { display: flex; flex-direction: column; gap: .15rem; }
 .ai-card .pick input, .ai-card .pick select { font-size: .82rem; padding: .3rem .4rem; }
+
+/* Guided tour */
+.tour { position: fixed; right: 1.4rem; bottom: 1.4rem; z-index: 20; }
+.tour-card { width: min(420px, 90vw); background: #fff; border-radius: 14px; padding: 1.1rem 1.3rem; box-shadow: 0 10px 40px rgba(0,0,0,.3); border: 2px solid var(--accent); }
+.tour-card h3 { margin: .2rem 0 .5rem; }
+.tour-card p, .tour-card ul { margin: .4rem 0; }
+.tour-actions { align-items: center; margin-top: .8rem; }
+.tour-actions .grow { flex: 1; }
+.tour-hi { position: relative; z-index: 15; outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(32,33,36,.35); }

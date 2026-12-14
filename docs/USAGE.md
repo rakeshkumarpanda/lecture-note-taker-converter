@@ -68,6 +68,10 @@ plan's usage limit for the day.
 
 ## 3. Start the app
 
+A short guided tour opens the first time, right after the welcome screen. It shows each part of
+the app in 8 steps. Open it again any time with **Take the tour** at the top of the window.
+
+
 Double-click **Lecture Notes Converter** on your desktop (Windows) or in Applications (Mac).
 
 The badge at the top right shows which AI will write the notes. Open **Settings** and press

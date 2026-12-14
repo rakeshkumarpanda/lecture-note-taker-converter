@@ -16,6 +16,7 @@
       <button class="tab" data-tab="library" role="tab">My notes</button>
       <button class="tab" data-tab="settings" role="tab">Settings</button>
     </nav>
+    <button id="tour-open" class="link small" title="A short tour of what the app can do">Take the tour</button>
     <div id="ai-badge" class="badge" title="Which AI will write your notes">Checking AI…</div>
   </header>
 
@@ -241,8 +242,24 @@
     </div>
   </div>
 
+  <!-- TOUR -->
+  <div id="tour" class="tour hidden" role="dialog" aria-modal="false" aria-labelledby="tour-title">
+    <div class="tour-card">
+      <div class="tour-count small muted" id="tour-count"></div>
+      <h3 id="tour-title"></h3>
+      <div id="tour-body"></div>
+      <div class="row tour-actions">
+        <button id="tour-skip" class="link">Skip tour</button>
+        <span class="grow"></span>
+        <button id="tour-back" class="ghost">Back</button>
+        <button id="tour-next" class="primary">Next</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
   <script src="recorder.js"></script>
   <script src="renderer.js"></script>
+  <script src="tour.js"></script>
 </body>
 </html>

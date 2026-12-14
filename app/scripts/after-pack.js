@@ -13,4 +13,23 @@ exports.default = async function afterPack(ctx) {
   fs.rmSync(dest, { recursive: true, force: true });
   fs.cpSync(src, dest, { recursive: true, dereference: true });
   if (!fs.existsSync(path.join(dest, 'node_modules', 'graceful-fs'))) throw new Error('npm copy is incomplete');
+  // macOS signing refuses links that point outside the app, and some do after
+  // copying. Real copies of the files are put in their place.
+  for (const dir of [dest, path.join(resources, 'engine-bin')]) replaceLinks(dir);
 };
+
+function replaceLinks(dir) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) {
+      let real;
+      try { real = fs.realpathSync(p); } catch (_) { fs.unlinkSync(p); continue; }
+      fs.unlinkSync(p);
+      fs.cpSync(real, p, { recursive: true, dereference: true });
+      if (fs.statSync(p).isDirectory()) replaceLinks(p);
+    } else if (entry.isDirectory()) {
+      replaceLinks(p);
+    }
+  }
+}

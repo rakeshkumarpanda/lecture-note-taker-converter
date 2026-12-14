@@ -1,7 +1,7 @@
 {
   "name": "lecture-notes-converter",
   "productName": "Lecture Notes Converter",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Record any class or meeting and turn it into deep, plain-English study notes.",
   "main": "main.js",
   "license": "MIT",
@@ -56,7 +56,9 @@
         "NSAudioCaptureUsageDescription": "Meeting sound is recorded so it can be turned into notes.",
         "NSScreenCaptureUsageDescription": "The screen is recorded so slides can be added to your notes."
       },
-      "identity": "-"
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
     },
     "win": {
       "target": [
