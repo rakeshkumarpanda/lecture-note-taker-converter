@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lecturenotes"
-version = "0.1.0"
+version = "0.2.0"
 description = "Turn lectures, meetings and files into deep, plain-English study notes."
 requires-python = ">=3.10"
 dependencies = [
@@ -17,15 +17,15 @@ dependencies = [
   "mdit-py-plugins",
   "requests",
   "pillow",
+  "yt-dlp[default]",
 ]
 
 [project.optional-dependencies]
 speech = ["faster-whisper"]
 speakers = ["pyannote.audio"]
 ocr = ["pytesseract"]
-web = ["yt-dlp"]
 dev = ["pytest"]
-all = ["faster-whisper", "pytesseract", "yt-dlp"]
+all = ["faster-whisper", "pytesseract"]
 
 [project.scripts]
 lecturenotes = "lecturenotes.cli:main"

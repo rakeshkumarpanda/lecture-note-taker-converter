@@ -165,20 +165,26 @@ if sys.argv[1:3] == ['auth', 'status']:
     sys.exit(0)
 prompt = sys.stdin.read()
 assert '-p' in sys.argv and '--tools' in sys.argv
-print(json.dumps({{"type": "result", "is_error": False, "result": "## From Claude\\n\\n- ok " + str(len(prompt))}}))
+a = sys.argv
+extra = a[a.index('--model') + 1] + '/' + a[a.index('--effort') + 1]
+print(json.dumps({{"type": "result", "is_error": False, "result": "## From Claude\\n\\n- ok " + extra + " " + str(len(prompt))}}))
 """)
     monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setenv("LNC_GEMINI_HOME", str(tmp_path / "nohome"))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    s = Settings(ollama_host="http://127.0.0.1:9")
+    s = Settings(ollama_host="http://127.0.0.1:9", claude_model="opus", claude_effort="xhigh")
     chain = llm.resolve_chain(s)
     assert [b.name for b in chain] == ["claude-code"]
     out = chain[0].generate(llm.Request("hello", [], tmp_path))
-    assert out.startswith("## From Claude")
+    assert out.startswith("## From Claude") and "opus/xhigh" in out
 
 
 def test_claude_code_not_signed_in_falls_to_ollama(tmp_path, monkeypatch):
     fake = fake_cli(tmp_path, "import json\nprint(json.dumps({'loggedIn': False}))\n")
     monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.setenv("LNC_GEMINI_HOME", str(tmp_path / "nohome"))
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -243,3 +249,48 @@ def test_review_pass_and_ask(tmp_path, capsys):
     ans = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert ans["type"] == "answer" and "a^2" in ans["markdown"]
     assert "Why is c longest?" in (out / "questions_and_answers.md").read_text()
+
+
+def test_chatgpt_and_gemini_backends(tmp_path, monkeypatch):
+    codex_dir = tmp_path / "codex"
+    codex_dir.mkdir()
+    codex = fake_cli(codex_dir, """import sys
+args = sys.argv[1:]
+if args[:2] == ['login', 'status']:
+    print('Logged in using ChatGPT')
+    sys.exit(0)
+assert args[:2] == ['exec', '-'] and '--sandbox' in args
+prompt = sys.stdin.read()
+out = args[args.index('--output-last-message') + 1]
+imgs = [args[i + 1] for i, a in enumerate(args) if a == '--image']
+cfg = args[args.index('-c') + 1] if '-c' in args else ''
+model = args[args.index('--model') + 1] if '--model' in args else ''
+open(out, 'w').write('## From ChatGPT\\n\\nimages ' + str(len(imgs)) + ' ' + model + ' ' + cfg + ' prompt ' + str(len(prompt)))
+""")
+    gem_dir = tmp_path / "gem"
+    gem_dir.mkdir()
+    gemini = fake_cli(gem_dir, """import sys
+head = sys.argv[sys.argv.index('-p') + 1]
+body = sys.stdin.read()
+print('## From Gemini\\n\\n' + str(head.count('@assets/')) + ' pictures, ' + str(len(body)))
+""")
+    home = tmp_path / "home" / ".gemini"
+    home.mkdir(parents=True)
+    (home / "oauth_creds.json").write_text("{}")
+    monkeypatch.setenv("LNC_GEMINI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("LNC_TOOL_CODEX", json.dumps({"cmd": [str(codex)], "env": {}}))
+    monkeypatch.setenv("LNC_TOOL_GEMINI", json.dumps({"cmd": [str(gemini)], "env": {"X": "1"}}))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    monkeypatch.delenv("CLAUDE_CODE_BIN", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    img = tmp_path / "a.png"
+    img.write_bytes(b"x")
+
+    s = Settings(backend="gemini", ollama_host="http://127.0.0.1:9", chatgpt_model="gpt-x", chatgpt_effort="high")
+    chain = llm.resolve_chain(s)
+    assert [b.name for b in chain] == ["gemini", "chatgpt"]
+    g = chain[0].generate(llm.Request("PATH: assets/s1.png and PATH: assets/s2.png", [], tmp_path))
+    assert g.startswith("## From Gemini") and "2 pictures" in g
+    c = chain[1].generate(llm.Request("hello", [img], tmp_path))
+    assert c.startswith("## From ChatGPT") and "images 1" in c
+    assert "gpt-x model_reasoning_effort=high" in c

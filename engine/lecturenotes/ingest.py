@@ -12,6 +12,7 @@ Supported inputs:
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from . import media, ocr, slides as slides_mod, transcribe as tr, voice
 from .config import Settings
-from .model import Bookmark, Material, Segment, Slide
+from .model import Bookmark, Material, Segment, Slide, fmt_time
 from .progress import Progress
 
 AUDIO = {".mp3", ".wav", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wma", ".amr"}
@@ -339,24 +340,108 @@ class Ingestor:
             self.m.documents.append((path.name, json.dumps(data, indent=1)[:200000]))
 
     def _add_url(self, url: str) -> None:
-        ytdlp = shutil.which("yt-dlp")
-        if not ytdlp:
-            msg = f"Skipped {url}: install yt-dlp to read web videos."
+        """A video link (YouTube, Vimeo, a course site and about 1,800 others).
+
+        The video's own captions are used when it has them, since they are fast and
+        usually accurate. Speech to text runs only when there are none. The picture is
+        downloaded at up to 720p, which is enough to read slides.
+        """
+        try:
+            import yt_dlp
+        except ImportError:
+            msg = f"Skipped {url}: web video support is not installed (pip install yt-dlp)."
             self.m.warnings.append(msg)
             self.p.warn(msg)
             return
         self.p.step(f"Downloading {url}")
-        target = self.work / "web.%(ext)s"
-        proc = subprocess.run([ytdlp, "-f", "bv*[height<=720]+ba/b[height<=720]/b", "--merge-output-format", "mp4",
-                               "-o", str(target), url], capture_output=True, text=True)
-        files = list(self.work.glob("web.*"))
-        if proc.returncode != 0 or not files:
+        want = self.s.language or "en"
+        last = {"pct": -10}
+
+        def hook(d: dict) -> None:
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            if d.get("status") == "downloading" and total:
+                pct = int(100 * (d.get("downloaded_bytes") or 0) / total)
+                if pct >= last["pct"] + 10:
+                    last["pct"] = pct
+                    self.p.step(f"Downloading video {pct}%")
+
+        opts = {
+            "format": "bv*[height<=720]+ba/b[height<=720]/b",
+            "merge_output_format": "mp4",
+            "outtmpl": str(self.work / "web.%(ext)s"),
+            "noplaylist": True,
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "progress_hooks": [hook],
+            "writesubtitles": True,
+            "writeautomaticsub": True,
+            "subtitleslangs": [want, f"{want}-orig", f"{want}.*"],
+            "subtitlesformat": "vtt/best",
+            "ignoreerrors": False,
+        }
+        if self.ffmpeg:
+            opts["ffmpeg_location"] = str(self.ffmpeg)
+        # YouTube needs a JavaScript engine. The desktop app passes its own built-in
+        # Node.js here, so nothing extra has to be installed.
+        node = os.environ.get("LNC_NODE")
+        if node:
+            opts["js_runtimes"] = {"node": {"path": node}, "deno": {}}
+        else:
+            opts["js_runtimes"] = {"deno": {}, "node": {}, "bun": {}}
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True) or {}
+        except Exception as exc:  # network, private video, removed video, sign-in needed
+            msg = f"Could not download {url}: {str(exc).splitlines()[0][:200]}"
+            self.m.warnings.append(msg)
+            self.p.warn(msg)
+            return
+        self.m.title_hint = self.m.title_hint or info.get("title", "")
+        about = []
+        if info.get("uploader"):
+            about.append(f"Channel: {info['uploader']}")
+        if info.get("webpage_url"):
+            about.append(f"Link: {info['webpage_url']}")
+        if info.get("chapters"):
+            about.append("Chapters:\n" + "\n".join(
+                f"{fmt_time(c.get('start_time') or 0)} {c.get('title', '')}" for c in info["chapters"]))
+        if info.get("description"):
+            about.append("Description:\n" + info["description"][:6000])
+        if about:
+            self.m.documents.append(("About this video", "\n\n".join(about)))
+        for ch in info.get("chapters") or []:
+            self.m.bookmarks.append(Bookmark(time=float(ch.get("start_time") or 0), label=ch.get("title", "")))
+
+        videos = [f for f in self.work.glob("web.*") if f.suffix.lower() not in (".vtt", ".srt", ".json")]
+        if not videos:
             msg = f"Could not download {url}"
             self.m.warnings.append(msg)
             self.p.warn(msg)
             return
-        self._add_video(files[0])
+        video = videos[0]
+        subs = self._pick_captions(info)
+        segs = tr.parse_captions(subs.read_text(encoding="utf-8", errors="replace")) if subs else []
+        if len(segs) >= 3:
+            self.p.step("Using the video's own captions (no speech to text needed)")
+            self.m.segments.extend(segs)
+        else:
+            pr = media.probe(video, self.ffmpeg)
+            if pr.has_audio:
+                self.m.segments.extend(self._safe_speech(video, "Speaker"))
+        self._video_slides(video)
 
+    def _pick_captions(self, info: dict) -> Path | None:
+        """Captions written by a person beat automatic ones."""
+        files = sorted(self.work.glob("web.*.vtt"))
+        if not files:
+            return None
+        manual = set((info.get("subtitles") or {}).keys())
+        for f in files:
+            lang = f.name[len("web."):-len(".vtt")]
+            if lang in manual:
+                return f
+        return files[0]
 
 def ingest(inputs: list[str], out_dir: Path, settings: Settings, progress: Progress) -> Material:
     ing = Ingestor(out_dir, settings, progress)

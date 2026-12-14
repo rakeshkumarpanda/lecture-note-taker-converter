@@ -1,13 +1,15 @@
 // Finds Python and runs the notes engine as a child process.
 // The engine prints one JSON object per line: {type, message, percent, ...}.
-const { spawn, spawnSync } = require('child_process');
+const { spawn, spawnSync, execFile } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 
 function engineDir(app) {
-  const packaged = path.join(process.resourcesPath || '', 'engine');
-  if (app && app.isPackaged && fs.existsSync(packaged)) return packaged;
+  if (app && app.isPackaged) {
+    const bin = path.join(process.resourcesPath, 'engine-bin');
+    return fs.existsSync(bin) ? bin : process.resourcesPath;
+  }
   return path.resolve(__dirname, '..', '..', 'engine');
 }
 
@@ -29,6 +31,15 @@ function candidates(settings) {
   if (isWin) list.push(['py', '-3'], ['python']);
   else list.push(['python3'], ['python']);
   return list;
+}
+
+// The engine bundled inside the installed app (built with PyInstaller). No Python needed.
+function bundledEngine(app) {
+  const exe = process.platform === 'win32' ? 'lecturenotes.exe' : 'lecturenotes';
+  const places = [];
+  if (app && app.isPackaged) places.push(path.join(process.resourcesPath, 'engine-bin', exe));
+  places.push(path.join(repoRoot(), 'engine', 'dist', 'lecturenotes', exe));
+  return places.find((p) => fs.existsSync(p)) || null;
 }
 
 function findPython(settings, cwd) {
@@ -60,8 +71,9 @@ function ffmpegPath() {
 }
 
 class Engine {
-  constructor({ app, settings, vendorDir }) {
+  constructor({ app, settings, vendorDir, extraEnv }) {
     this.app = app;
+    this.extraEnv = extraEnv || (() => ({}));
     this.settings = settings;
     this.vendorDir = vendorDir;
     this.child = null;
@@ -69,7 +81,13 @@ class Engine {
   }
 
   python() {
-    if (!this._python) this._python = findPython(this.settings.data, engineDir(this.app));
+    if (!this._python) {
+      // A Python chosen in Settings wins, then the bundled engine, then any Python with the engine.
+      const chosen = this.settings.data.pythonPath ? findPython(this.settings.data, engineDir(this.app)) : null;
+      const bundled = bundledEngine(this.app);
+      this._python = chosen || (bundled && !process.env.LECTURENOTES_PYTHON ? [bundled, '__bundled__'] : null)
+        || findPython(this.settings.data, engineDir(this.app));
+    }
     return this._python;
   }
 
@@ -85,12 +103,18 @@ class Engine {
     const dir = engineDir(this.app);
     const settingsFile = path.join(this.app ? this.app.getPath('userData') : dir, 'engine-settings.json');
     fs.writeFileSync(settingsFile, JSON.stringify(this.settings.engineSettings(), null, 1));
-    const full = [...py.slice(1), '-m', 'lecturenotes', ...args, '--settings', settingsFile];
+    const full = py[1] === '__bundled__'
+      ? [...args, '--settings', settingsFile]
+      : [...py.slice(1), '-m', 'lecturenotes', ...args, '--settings', settingsFile];
     const ff = ffmpegPath();
     if (ff) full.push('--ffmpeg', ff);
-    const extra = {};
+    // Video sites such as YouTube need a JavaScript engine. The app's own built-in
+    // Node.js is lent to the engine for that, so nothing else has to be installed.
+    const extra = { LNC_NODE: process.execPath, ELECTRON_RUN_AS_NODE: '1', ...this.extraEnv() };
     const key = this.settings.apiKey();
     if (key) extra.ANTHROPIC_API_KEY = key;
+    const gkey = this.settings.secret('geminiKeyEnc');
+    if (gkey) extra.GEMINI_API_KEY = gkey;
     return { cmd: py[0], args: full, cwd: dir, env: engineEnv(dir, extra) };
   }
 
@@ -99,9 +123,14 @@ class Engine {
     // doctor takes --settings but not --ffmpeg
     const i = b.args.indexOf('--ffmpeg');
     if (i >= 0) b.args.splice(i, 2);
-    const r = spawnSync(b.cmd, b.args, { cwd: b.cwd, env: b.env, encoding: 'utf8', timeout: 60000 });
-    if (r.status !== 0) throw new Error((r.stderr || r.stdout || 'engine check failed').slice(-500));
-    return JSON.parse(r.stdout.trim().split('\n').pop());
+    // Async so the window never freezes while sign-ins are checked.
+    return new Promise((resolve, reject) => {
+      execFile(b.cmd, b.args, { cwd: b.cwd, env: b.env, timeout: 60000, maxBuffer: 4 << 20, windowsHide: true },
+        (err, stdout, stderr) => {
+          if (err) return reject(new Error(String(stderr || stdout || err.message || 'engine check failed').slice(-500)));
+          try { resolve(JSON.parse(stdout.trim().split('\n').pop())); } catch (e) { reject(e); }
+        });
+    });
   }
 
   run(inputs, outDir, onEvent) {
@@ -166,4 +195,4 @@ class Engine {
   }
 }
 
-module.exports = { Engine, findPython, engineDir, ffmpegPath };
+module.exports = { Engine, findPython, engineDir, ffmpegPath, bundledEngine };

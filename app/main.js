@@ -5,11 +5,13 @@ const {
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 
 const { Settings } = require('./lib/settings');
 const { Engine } = require('./lib/engine');
 const { Store } = require('./lib/store');
 const { htmlToPdf } = require('./lib/pdf');
+const { Tools, TOOLS } = require('./lib/tools');
 
 const HOTKEYS = { mic: 'CommandOrControl+Shift+M', bookmark: 'CommandOrControl+Shift+B' };
 
@@ -17,6 +19,7 @@ let win = null;
 let tray = null;
 let settings;
 let engine;
+let tools;
 let store;
 let chosenSourceId = null;
 let blockerId = null;
@@ -161,7 +164,8 @@ function startApp() {
   app.whenReady().then(() => {
     settings = new Settings(app.getPath('userData'), safeStorage);
     store = new Store(() => settings.data.outputDir);
-    engine = new Engine({ app, settings, vendorDir: vendorDir() });
+    tools = new Tools({ dir: path.join(app.getPath('userData'), 'tools'), shell });
+    engine = new Engine({ app, settings, vendorDir: vendorDir(), extraEnv: () => tools.engineEnv() });
 
     // Screen and computer sound for getDisplayMedia. 'loopback' records what the
     // computer plays (the meeting), never the mic.
@@ -301,6 +305,7 @@ function runSmokeTest() {
 // ------------------------------------------------------------ IPC
 ipcMain.handle('app:info', () => ({
   platform: process.platform,
+  smoke: process.argv.includes('--smoke-test'),
   version: app.getVersion(),
   hotkeys: HOTKEYS,
   outputDir: settings.data.outputDir,
@@ -315,12 +320,147 @@ ipcMain.handle('settings:set', (_e, patch) => {
   return v;
 });
 
-ipcMain.handle('engine:doctor', () => {
+// ------------------------------------------------------------ AI accounts
+ipcMain.handle('ai:tools', () => {
+  const installed = tools.installed();
+  return Object.entries(TOOLS).map(([name, t]) => ({ name, label: t.label, plan: t.plan, installedByApp: installed[name] }));
+});
+// Free local AI: Ollama is a normal app the user installs from its website.
+// Once it runs, the model is downloaded here with a progress line, no terminal.
+const OLLAMA = 'http://127.0.0.1:11434';
+const OLLAMA_MODEL = 'qwen3:8b';
+async function pullOllamaModel() {
   try {
-    return { ok: true, report: engine.doctor() };
-  } catch (e) {
-    return { ok: false, error: e.message, code: e.code };
+    await fetch(`${OLLAMA}/api/version`);
+  } catch (_) {
+    shell.openExternal('https://ollama.com/download');
+    return { ok: false, error: 'Install Ollama from the page that just opened, start it, then press this button again.' };
   }
+  const model = settings.data.ollamaModel || OLLAMA_MODEL;
+  send('ai:log', { name: 'ollama', line: `Downloading ${model}. This is a few GB and can take a while.` });
+  const res = await fetch(`${OLLAMA}/api/pull`, { method: 'POST', body: JSON.stringify({ model, stream: true }) });
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let lastPct = -1;
+  let last = {};
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    const lines = buf.split('\n');
+    buf = lines.pop();
+    for (const l of lines) {
+      if (!l.trim()) continue;
+      try { last = JSON.parse(l); } catch (_) { continue; }
+      if (last.error) return { ok: false, error: last.error };
+      const pct = last.total ? Math.floor((100 * (last.completed || 0)) / last.total) : -1;
+      if (pct >= 0 && pct !== lastPct && pct % 5 === 0) {
+        lastPct = pct;
+        send('ai:log', { name: 'ollama', line: `${last.status} ${pct}%` });
+      } else if (pct < 0) {
+        send('ai:log', { name: 'ollama', line: last.status });
+      }
+    }
+  }
+  return last.status === 'success' ? { ok: true } : { ok: false, error: 'The download stopped. Press the button again to continue.' };
+}
+
+ipcMain.handle('ai:install', async (_e, name) => {
+  if (name === 'ollama') {
+    try { return await pullOllamaModel(); } catch (e) { return { ok: false, error: e.message }; }
+  }
+  try {
+    await tools.install(name, (line) => send('ai:log', { name, line }));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+ipcMain.handle('ai:login', async (_e, name) => {
+  try {
+    const ok = await tools.login(name, (line) => send('ai:log', { name, line }));
+    return { ok };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+// Models and effort levels shown on each AI card. Lists that the tools can
+// report themselves (ChatGPT, free local AI) are read live, the rest are fixed.
+const EFFORTS = {
+  low: 'Low (fastest)', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max (slowest, uses the most of your plan)',
+};
+const effortList = (keys) => keys.filter((k) => EFFORTS[k]).map((id) => ({ id, label: EFFORTS[id] }));
+let modelCache = null;
+async function listChatgptModels() {
+  // Installed by the app, or already on this computer.
+  const loc = tools.locate('codex') || { cmd: ['codex'], env: {} };
+  return new Promise((resolve) => {
+    execFile(loc.cmd[0], [...loc.cmd.slice(1), 'debug', 'models'],
+      { env: { ...process.env, ...loc.env }, timeout: 20000, maxBuffer: 16 << 20, windowsHide: true },
+      (err, stdout) => {
+        try {
+          const all = JSON.parse(stdout).models.filter((m) => m.visibility === 'list');
+          const efforts = new Set();
+          all.forEach((m) => (m.supported_reasoning_levels || []).forEach((e) => efforts.add(e.effort)));
+          resolve({ models: all.map((m) => ({ id: m.slug, label: m.display_name || m.slug })), efforts: [...efforts] });
+        } catch (_) { resolve(null); }
+      });
+  });
+}
+async function listOllamaModels() {
+  try {
+    const r = await fetch(`${OLLAMA}/api/tags`);
+    return (await r.json()).models.map((m) => ({ id: m.name, label: m.name }));
+  } catch (_) { return []; }
+}
+ipcMain.handle('ai:models', async (_e, fresh) => {
+  if (modelCache && !fresh && Date.now() - modelCache.at < 10 * 60 * 1000) return modelCache.data;
+  const gpt = await listChatgptModels();
+  const data = {
+    'claude-code': {
+      models: [{ id: 'fable', label: 'Fable (most capable)' }, { id: 'opus', label: 'Opus' },
+        { id: 'sonnet', label: 'Sonnet (fast, good)' }, { id: 'haiku', label: 'Haiku (fastest)' }],
+      efforts: effortList(['low', 'medium', 'high', 'xhigh', 'max']),
+    },
+    chatgpt: {
+      models: gpt ? gpt.models : [],
+      efforts: effortList(gpt ? gpt.efforts : ['low', 'medium', 'high', 'xhigh']),
+    },
+    gemini: {
+      models: [{ id: 'auto', label: 'Auto (Gemini picks)' }, { id: 'pro', label: 'Pro (best)' },
+        { id: 'flash', label: 'Flash (faster)' }, { id: 'flash-lite', label: 'Flash Lite (fastest)' }],
+      efforts: [],
+    },
+    ollama: {
+      models: await listOllamaModels(),
+      efforts: [{ id: 'on', label: 'Thinking on (better, slower)' }, { id: 'off', label: 'Thinking off (faster)' }],
+    },
+    'anthropic-api': {
+      models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+        { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
+      efforts: effortList(['low', 'medium', 'high', 'max']),
+    },
+  };
+  modelCache = { at: Date.now(), data };
+  return data;
+});
+ipcMain.handle('ai:cancel', (_e, name) => { tools.cancel(name); return true; });
+ipcMain.handle('open:external', (_e, url) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return true; });
+
+// Several parts of the window ask at once. They share one check.
+let doctorRun = null;
+ipcMain.handle('engine:doctor', () => {
+  if (!doctorRun) {
+    doctorRun = (async () => {
+      try {
+        return { ok: true, report: await engine.doctor() };
+      } catch (e) {
+        return { ok: false, error: e.message, code: e.code };
+      }
+    })().finally(() => { setTimeout(() => { doctorRun = null; }, 300); });
+  }
+  return doctorRun;
 });
 
 ipcMain.handle('sources:list', async () => {

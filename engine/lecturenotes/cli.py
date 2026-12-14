@@ -105,9 +105,14 @@ def cmd_doctor(args) -> int:
     report["speech_to_text"] = "ready" if transcribe.whisper_available() else "missing (pip install faster-whisper)"
     report["ocr"] = "ready" if ocr.ocr_available() else "not installed (optional)"
     report["libreoffice"] = shutil.which("soffice") or "not installed (optional, for PowerPoint pictures)"
-    report["yt_dlp"] = shutil.which("yt-dlp") or "not installed (optional, for web links)"
+    try:
+        import yt_dlp  # noqa: F401
+
+        report["yt_dlp"] = "ready"
+    except ImportError:
+        report["yt_dlp"] = "not installed (pip install yt-dlp)"
     ais = {}
-    for name in ("claude-code", "ollama", "anthropic-api"):
+    for name in ("claude-code", "chatgpt", "gemini", "ollama", "anthropic-api"):
         be = llm.BACKENDS[name](s)
         ok, why = be.available()
         ais[name] = {"ready": ok, "detail": why, "label": be.label}
@@ -131,7 +136,8 @@ def main(argv: list[str] | None = None) -> int:
 
     def common(p):
         p.add_argument("--settings", help="JSON settings file")
-        p.add_argument("--backend", choices=["auto", "claude-code", "ollama", "anthropic-api", "none", "mock"])
+        p.add_argument("--backend", choices=["auto", "claude-code", "chatgpt", "gemini", "ollama", "anthropic-api",
+                                             "none", "mock"])
         p.add_argument("--depth", choices=["quick", "standard", "deep"])
         p.add_argument("--whisper-model", dest="whisper_model")
         p.add_argument("--language", help="spoken language code, for example en or hi; empty = detect")

@@ -1,9 +1,12 @@
 """The AI that writes the notes.
 
 Order when the backend is "auto":
-  1. Claude Code on this computer, signed in with a Claude subscription (no extra cost)
-  2. A free local model through Ollama
-  3. The Claude API, when the user has added an API key
+  1. Claude, through Claude Code signed in with a Claude subscription (no extra cost)
+  2. ChatGPT, through OpenAI's Codex CLI signed in with a ChatGPT subscription
+  3. Gemini, through the Gemini CLI signed in with a Google account
+  4. A free local model through Ollama
+  5. The Claude API, when the user has added an API key
+When the user picks one AI in the app, that one goes first and the rest follow.
 
 If one fails during a run, the next one takes over, so a run never stops just
 because an AI is missing. With no AI at all, the engine still builds notes from
@@ -48,66 +51,197 @@ class Backend:
         raise NotImplementedError
 
 
-# ---------------------------------------------------------------- Claude Code
-def _claude_bin() -> str | None:
-    env = os.environ.get("CLAUDE_CODE_BIN")
-    if env and Path(env).exists():
-        return env
-    found = shutil.which("claude")
+# ---------------------------------------------------------------- command line AI tools
+@dataclass
+class Tool:
+    cmd: list[str]
+    env: dict
+
+    def run(self, args: list[str], timeout: int, **kw) -> subprocess.CompletedProcess:
+        env = dict(os.environ)
+        env.update(self.env)
+        for k, v in kw.pop("env_extra", {}).items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
+        return subprocess.run(self.cmd + args, capture_output=True, text=True, timeout=timeout, env=env,
+                              encoding="utf-8", errors="replace", **kw)
+
+
+_COMMON_DIRS = [Path.home() / ".local/bin", Path.home() / ".claude/local", Path.home() / "AppData/Roaming/npm",
+                Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
+
+
+def find_tool(name: str, env_var: str = "") -> Tool | None:
+    """Find an AI command line tool.
+
+    The desktop app installs tools into its own folder and passes their location
+    as LNC_TOOL_<NAME> (JSON: {"cmd": [...], "env": {...}}). A tool installed by
+    the user on PATH is used too.
+    """
+    raw = os.environ.get(f"LNC_TOOL_{name.upper()}")
+    if raw:
+        try:
+            data = json.loads(raw)
+            if data.get("cmd") and Path(data["cmd"][-1]).exists():
+                return Tool(list(data["cmd"]), dict(data.get("env", {})))
+        except Exception:
+            pass
+    if env_var and os.environ.get(env_var) and Path(os.environ[env_var]).exists():
+        return Tool([os.environ[env_var]], {})
+    found = shutil.which(name)
     if found:
-        return found
-    home = Path.home()
-    for cand in (home / ".claude/local/claude", home / ".local/bin/claude",
-                 home / "AppData/Roaming/npm/claude.cmd", Path("/opt/homebrew/bin/claude"),
-                 Path("/usr/local/bin/claude")):
-        if cand.exists():
-            return str(cand)
+        return Tool([found], {})
+    for d in _COMMON_DIRS:
+        for cand in (d / name, d / f"{name}.cmd", d / f"{name}.exe"):
+            if cand.exists():
+                return Tool([str(cand)], {})
     return None
 
 
+# ---------------------------------------------------------------- Claude Code
 class ClaudeCodeBackend(Backend):
     name = "claude-code"
-    label = "Claude (your Claude subscription, through Claude Code)"
+    label = "Claude (your Claude subscription)"
     image_mode = "files"
 
     def __init__(self, s: Settings):
         self.s = s
-        self.bin = _claude_bin()
+        self.tool = find_tool("claude", "CLAUDE_CODE_BIN")
 
     def available(self) -> tuple[bool, str]:
-        if not self.bin:
-            return False, "Claude Code is not installed"
+        if not self.tool:
+            return False, "not installed"
         try:
-            proc = subprocess.run([self.bin, "auth", "status", "--json"], capture_output=True, text=True, timeout=30)
+            proc = self.tool.run(["auth", "status", "--json"], timeout=30)
             info = json.loads(proc.stdout or "{}")
         except Exception as exc:
-            return False, f"could not check Claude Code sign-in ({exc})"
+            return False, f"could not check sign-in ({exc})"
         if not info.get("loggedIn"):
-            return False, "Claude Code is not signed in (run: claude auth login)"
+            return False, "not signed in"
         return True, f"signed in ({info.get('authMethod', 'unknown')})"
 
     def generate(self, req: Request) -> str:
-        cmd = [self.bin, "-p", "--output-format", "json", "--no-session-persistence",
-               "--tools", "Read", "--allowedTools", "Read", "--add-dir", str(req.workdir)]
+        args = ["-p", "--output-format", "json", "--no-session-persistence",
+                "--tools", "Read", "--allowedTools", "Read", "--add-dir", str(req.workdir)]
         if self.s.claude_model:
-            cmd += ["--model", self.s.claude_model]
-        env = dict(os.environ)
-        # Make sure the subscription is used, not an API key that happens to be set.
-        env.pop("ANTHROPIC_API_KEY", None)
+            args += ["--model", self.s.claude_model]
+        if self.s.claude_effort:
+            args += ["--effort", self.s.claude_effort]
         try:
-            proc = subprocess.run(cmd, input=req.prompt, capture_output=True, text=True, cwd=str(req.workdir),
-                                  timeout=self.s.claude_timeout, env=env, encoding="utf-8", errors="replace")
+            # Make sure the subscription is used, not an API key that happens to be set.
+            proc = self.tool.run(args, timeout=self.s.claude_timeout, input=req.prompt, cwd=str(req.workdir),
+                                 env_extra={"ANTHROPIC_API_KEY": None})
         except subprocess.TimeoutExpired as exc:
-            raise BackendError("Claude Code took too long") from exc
+            raise BackendError("Claude took too long") from exc
         out = (proc.stdout or "").strip()
         try:
             data = json.loads(out.splitlines()[-1] if out else "{}")
         except json.JSONDecodeError:
             data = {}
         if proc.returncode != 0 or data.get("is_error") or not data.get("result"):
-            detail = data.get("result") or proc.stderr.strip()[-400:] or out[-400:]
-            raise BackendError(f"Claude Code failed: {detail}")
+            detail = data.get("result") or (proc.stderr or "").strip()[-400:] or out[-400:]
+            raise BackendError(f"Claude failed: {detail}")
         return str(data["result"])
+
+
+# ---------------------------------------------------------------- ChatGPT (Codex CLI)
+class ChatGPTBackend(Backend):
+    """ChatGPT Plus, Pro, Business or Edu, through OpenAI's Codex CLI signed in with ChatGPT."""
+    name = "chatgpt"
+    label = "ChatGPT (your ChatGPT subscription)"
+    image_mode = "attached"
+
+    def __init__(self, s: Settings):
+        self.s = s
+        self.tool = find_tool("codex", "CODEX_BIN")
+
+    def available(self) -> tuple[bool, str]:
+        if not self.tool:
+            return False, "not installed"
+        try:
+            proc = self.tool.run(["login", "status"], timeout=30)
+        except Exception as exc:
+            return False, f"could not check sign-in ({exc})"
+        text = (proc.stdout or "") + (proc.stderr or "")
+        if proc.returncode == 0 and "logged in" in text.lower() and "not logged in" not in text.lower():
+            return True, text.strip().splitlines()[0][:80] if text.strip() else "signed in"
+        return False, "not signed in"
+
+    def generate(self, req: Request) -> str:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out_file = Path(tmp) / "answer.md"
+            # "-" = read the prompt from standard input. It goes first, because --image takes several values.
+            args = ["exec", "-", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only",
+                    "--cd", str(req.workdir), "--output-last-message", str(out_file)]
+            if self.s.chatgpt_model:
+                args += ["--model", self.s.chatgpt_model]
+            if self.s.chatgpt_effort:
+                args += ["-c", f"model_reasoning_effort={self.s.chatgpt_effort}"]
+            for img in req.images[:10]:
+                args += ["--image", str(img)]
+            try:
+                proc = self.tool.run(args, timeout=self.s.claude_timeout, input=req.prompt, cwd=str(req.workdir),
+                                     env_extra={"OPENAI_API_KEY": None})
+            except subprocess.TimeoutExpired as exc:
+                raise BackendError("ChatGPT took too long") from exc
+            text = out_file.read_text(encoding="utf-8", errors="replace").strip() if out_file.exists() else ""
+            if proc.returncode != 0 or not text:
+                raise BackendError(f"ChatGPT failed: {(proc.stderr or proc.stdout or '').strip()[-400:]}")
+            return text
+
+
+# ---------------------------------------------------------------- Gemini (Gemini CLI)
+class GeminiBackend(Backend):
+    """Google Gemini through the Gemini CLI, signed in with a Google account (or a free Gemini API key)."""
+    name = "gemini"
+    label = "Gemini (your Google account)"
+    image_mode = "files"
+
+    def __init__(self, s: Settings):
+        self.s = s
+        self.tool = find_tool("gemini", "GEMINI_BIN")
+
+    @staticmethod
+    def _signed_in() -> bool:
+        home = Path(os.environ.get("LNC_GEMINI_HOME", Path.home())) / ".gemini"
+        return (home / "oauth_creds.json").exists()
+
+    def available(self) -> tuple[bool, str]:
+        if not self.tool:
+            return False, "not installed"
+        if self._signed_in():
+            return True, "signed in with Google"
+        if self.s.gemini_api_key or os.environ.get("GEMINI_API_KEY"):
+            return True, "using a Gemini API key"
+        return False, "not signed in"
+
+    def generate(self, req: Request) -> str:
+        import re
+
+        # Gemini reads files named with @ in the prompt, so slide pictures are attached that way.
+        paths = re.findall(r"PATH: (\S+)", req.prompt)[:12]
+        head = "Follow the instructions given on standard input exactly."
+        if paths:
+            head += " Slide pictures for this part: " + " ".join(f"@{p}" for p in paths)
+        args = ["-p", head]
+        if self.s.gemini_model:
+            args += ["-m", self.s.gemini_model]
+        extra = {}
+        if not self._signed_in() and self.s.gemini_api_key:
+            extra["GEMINI_API_KEY"] = self.s.gemini_api_key
+        try:
+            proc = self.tool.run(args, timeout=self.s.claude_timeout, input=req.prompt, cwd=str(req.workdir),
+                                 env_extra=extra)
+        except subprocess.TimeoutExpired as exc:
+            raise BackendError("Gemini took too long") from exc
+        text = (proc.stdout or "").strip()
+        if proc.returncode != 0 or not text:
+            raise BackendError(f"Gemini failed: {(proc.stderr or '').strip()[-400:]}")
+        return text
 
 
 # ---------------------------------------------------------------- Ollama
@@ -140,7 +274,7 @@ class OllamaBackend(Backend):
         except Exception:
             return False, "Ollama is not running (install from https://ollama.com)"
         if not names:
-            return False, "Ollama has no models (run: ollama pull qwen3:8b)"
+            return False, "Ollama is running but has no AI model yet"
         if self.model and not any(n == self.model or n.split(":")[0] == self.model for n in names):
             return False, f"Ollama model {self.model} is not installed"
         if not self.model:
@@ -163,6 +297,8 @@ class OllamaBackend(Backend):
             msg["images"] = [_b64_image(p, 1280) for p in req.images[:8]]
         body = {"model": self.model, "messages": [msg], "stream": False,
                 "options": {"num_ctx": 32768, "temperature": 0.3}}
+        if self.s.ollama_think in ("on", "off"):
+            body["think"] = self.s.ollama_think == "on"
         try:
             r = requests.post(f"{self.host}/api/chat", json=body, timeout=self.s.ollama_timeout)
             r.raise_for_status()
@@ -200,6 +336,8 @@ class AnthropicAPIBackend(Backend):
         content.append({"type": "text", "text": req.prompt})
         body = {"model": self.s.anthropic_model, "max_tokens": 16000,
                 "messages": [{"role": "user", "content": content}]}
+        if self.s.anthropic_effort:
+            body["output_config"] = {"effort": self.s.anthropic_effort}
         headers = {"x-api-key": self.s.anthropic_api_key, "anthropic-version": "2023-06-01",
                    "content-type": "application/json"}
         try:
@@ -270,6 +408,8 @@ def _b64_image(path: Path, max_side: int) -> str:
 
 BACKENDS = {
     "claude-code": ClaudeCodeBackend,
+    "chatgpt": ChatGPTBackend,
+    "gemini": GeminiBackend,
     "ollama": OllamaBackend,
     "anthropic-api": AnthropicAPIBackend,
     "mock": MockBackend,

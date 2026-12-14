@@ -26,6 +26,12 @@
         <h2>Record a class or meeting</h2>
         <p class="muted">Works with Teams, Zoom, Google Meet, Webex and any other app. Nothing joins your call.
           The app records your screen and your computer's sound. Your mic stays off unless you turn it on.</p>
+        <div class="mode-pick" role="radiogroup" aria-label="What are you recording">
+          <label class="mode"><input type="radio" name="recmode" value="meeting" checked>
+            <span><strong>A live class or meeting</strong><br><span class="muted small">Teams, Zoom, Meet, Webex and others</span></span></label>
+          <label class="mode"><input type="radio" name="recmode" value="playback">
+            <span><strong>A video playing on my computer</strong><br><span class="muted small">A recorded session, course video or any player. Press play after you start.</span></span></label>
+        </div>
         <label class="field">Name this session (optional)
           <input id="rec-title" type="text" placeholder="For example: Data Structures, week 5">
         </label>
@@ -34,7 +40,7 @@
           <button id="refresh-sources" class="link">Refresh list</button>
         </div>
         <div id="sources" class="sources"></div>
-        <div class="options">
+        <div class="options" id="mic-options">
           <label><input type="radio" name="mic" value="auto" checked> <strong>Automatic</strong>: keep what I say to the meeting
             when I unmute to ask or answer, drop side talk (recommended)</label>
           <label><input type="radio" name="mic" value="hotkey"> Only when I switch my voice on in this app</label>
@@ -42,7 +48,7 @@
           <label><input type="radio" name="mic" value="off"> Never use my mic</label>
         </div>
         <label class="consent"><input id="consent" type="checkbox">
-          Everyone on this call knows it is being recorded, or I have the right to record it.</label>
+          <span id="consent-text">Everyone on this call knows it is being recorded, or I have the right to record it.</span></label>
         <button id="rec-start" class="primary big" disabled>Start recording</button>
         <p id="rec-hint" class="muted small"></p>
       </div>
@@ -51,7 +57,7 @@
         <div class="live-head">
           <span class="dot"></span><span>Recording</span><span id="rec-timer" class="timer">00:00</span>
         </div>
-        <p class="muted">You can minimise this window. Recording keeps going in the background.</p>
+        <p id="rec-live-help" class="muted">You can minimise this window. Recording keeps going in the background.</p>
         <div class="meters">
           <div><span>Meeting sound</span><div class="meter"><div id="meter-meeting"></div></div></div>
           <div><span>Your mic</span><div class="meter"><div id="meter-mic"></div></div></div>
@@ -110,11 +116,21 @@
     <!-- SETTINGS -->
     <section id="tab-settings" class="panel">
       <h2>Settings</h2>
+      <div id="ai-section">
+        <h3>Which AI writes your notes</h3>
+        <p class="muted small">Pick one and sign in with the account you already pay for. Nothing to type in a terminal.
+          If the chosen AI is not ready, the app moves to the next one, and at the very end makes basic notes without AI.</p>
+        <div id="ai-cards" class="ai-cards"></div>
+        <pre id="ai-log" class="doctor hidden"></pre>
+      </div>
+      <h3 class="section-gap">More settings</h3>
       <div class="grid">
         <label class="field">Which AI writes the notes
           <select id="s-backend">
-            <option value="auto">Automatic: Claude subscription first, free local AI if not</option>
-            <option value="claude-code">Claude Code (your Claude subscription)</option>
+            <option value="auto">Automatic: the first AI that is signed in</option>
+            <option value="claude-code">Claude (your Claude subscription)</option>
+            <option value="chatgpt">ChatGPT (your ChatGPT subscription)</option>
+            <option value="gemini">Gemini (your Google account)</option>
             <option value="ollama">Free local AI (Ollama)</option>
             <option value="anthropic-api">Claude API key</option>
             <option value="none">No AI (organised transcript only)</option>
@@ -140,11 +156,11 @@
             <option value="medium">Medium</option><option value="large-v3">Large (best, needs a strong computer)</option>
           </select>
         </label>
-        <label class="field">Local AI model (empty = best installed)
-          <input id="s-ollamaModel" type="text" placeholder="for example qwen3:8b">
-        </label>
         <label class="field">Claude API key (optional, stored encrypted)
           <input id="s-apiKey" type="password" placeholder="sk-ant-…">
+        </label>
+        <label class="field">Gemini API key (optional, stored encrypted)
+          <input id="s-geminiKey" type="password" placeholder="AIza…">
         </label>
         <label class="field">Extra instructions for every note
           <textarea id="s-customInstructions" rows="3" placeholder="For example: I am preparing for the GATE exam, add exam tips."></textarea>
@@ -202,6 +218,25 @@
         <button id="ask-close" class="link">Close</button>
       </div>
       <div id="ask-answer" class="answer"></div>
+    </div>
+  </div>
+
+  <!-- WELCOME -->
+  <div id="welcome" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="welcome-title">
+    <div class="sheet-body wide">
+      <h2 id="welcome-title">Welcome. Three quick steps and you are ready.</h2>
+      <ol class="steps">
+        <li><strong>Pick the AI that writes your notes.</strong> Press Sign in on the one you already pay for.
+          No subscription? Choose Free local AI, or just carry on and the app makes basic notes.
+          <div id="welcome-cards" class="ai-cards"></div>
+          <pre id="welcome-log" class="doctor hidden"></pre></li>
+        <li id="welcome-perm"><strong>Allow screen recording.</strong> <span id="welcome-perm-text" class="muted"></span>
+          <button id="welcome-perm-btn" class="ghost hidden">Open the setting</button></li>
+        <li><strong>That is it.</strong> The speech model downloads by itself the first time you make notes. This needs internet once.</li>
+      </ol>
+      <div class="row">
+        <button id="welcome-done" class="primary big">Start using the app</button>
+      </div>
     </div>
   </div>
 

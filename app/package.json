@@ -1,7 +1,7 @@
 {
   "name": "lecture-notes-converter",
   "productName": "Lecture Notes Converter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Record any class or meeting and turn it into deep, plain-English study notes.",
   "main": "main.js",
   "license": "MIT",
@@ -17,7 +17,8 @@
   "dependencies": {
     "ffmpeg-static": "^5.2.0",
     "katex": "^0.16.11",
-    "mermaid": "^11.4.1"
+    "mermaid": "^11.4.1",
+    "npm": "^10.9.11"
   },
   "devDependencies": {
     "electron": "^45.7.0",
@@ -25,18 +26,58 @@
   },
   "build": {
     "appId": "io.github.rakeshkumarpanda.lecturenotes",
-    "files": ["main.js", "preload.js", "lib/**", "src/**", "package.json", "node_modules/**"],
-    "asarUnpack": ["node_modules/ffmpeg-static/**"],
-    "extraResources": [{ "from": "../engine", "to": "engine", "filter": ["lecturenotes/**", "pyproject.toml"] }],
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**",
+      "src/**",
+      "package.json",
+      "node_modules/**",
+      "!node_modules/npm/**"
+    ],
+    "asarUnpack": [
+      "node_modules/ffmpeg-static/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../engine/dist/lecturenotes",
+        "to": "engine-bin"
+      }
+    ],
     "mac": {
       "category": "public.app-category.education",
-      "target": ["dmg"],
+      "target": [
+        {
+          "target": "dmg"
+        }
+      ],
       "extendInfo": {
-        "NSMicrophoneUsageDescription": "The mic is used only when you press the mic hotkey, so your own questions reach the notes.",
+        "NSMicrophoneUsageDescription": "The mic is used to keep your own questions and answers in the notes. You can turn it off.",
         "NSAudioCaptureUsageDescription": "Meeting sound is recorded so it can be turned into notes.",
         "NSScreenCaptureUsageDescription": "The screen is recorded so slides can be added to your notes."
-      }
+      },
+      "identity": "-"
     },
-    "win": { "target": ["nsis"] }
+    "win": {
+      "target": [
+        {
+          "target": "nsis"
+        }
+      ]
+    },
+    "productName": "Lecture Notes Converter",
+    "artifactName": "Lecture-Notes-Converter-${version}-${os}-${arch}.${ext}",
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Lecture Notes Converter"
+    },
+    "afterPack": "scripts/after-pack.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rakeshkumarpanda/lecture-note-taker-converter.git"
   }
 }

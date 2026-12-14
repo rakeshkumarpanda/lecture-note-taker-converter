@@ -1,61 +1,74 @@
 # How to use Lecture Notes Converter
 
-## 1. One-time setup (about 10 minutes)
+## 1. Install (two minutes, no terminal)
 
-You need:
+1. Open the download page:
+   https://github.com/rakeshkumarpanda/lecture-note-taker-converter/releases/latest
+2. Download the file for your computer:
+   - Windows: the file ending in `win-x64.exe`
+   - Mac with an Apple chip (M1, M2, M3, M4): the file ending in `mac-arm64.dmg`
+   - Mac with an Intel chip: the file ending in `mac-x64.dmg`
+   (Not sure which Mac you have? Apple menu, About This Mac, look at "Chip".)
+3. Double-click the file.
+   - Windows: the app installs and opens by itself. A desktop shortcut is added.
+   - Mac: drag the app into Applications, then open it from Applications.
 
-- Python 3.10 or newer: https://www.python.org/downloads/
-  On Windows, tick "Add python.exe to PATH" during install.
-- Node.js LTS: https://nodejs.org
-- Git: https://git-scm.com/downloads
+Everything the app needs is inside it: the notes engine, speech to text, video tools and the
+tools that talk to Claude, ChatGPT and Gemini. You do not need Python, Node.js or a terminal.
 
-Then open a terminal (Mac: Terminal, Windows: PowerShell) and run:
+### The first time you open it
 
-```bash
-git clone https://github.com/rakeshkumarpanda/lecture-note-taker-converter
-cd lecture-note-taker-converter
-```
+The app is free and not yet signed by Apple or Microsoft, so your computer asks once:
 
-Mac:
-
-```bash
-bash scripts/setup.sh
-```
-
-Windows:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-```
-
-The script installs the notes engine, downloads the speech model once, installs the app and
-prints what is ready.
+- **Windows**: if a blue "Windows protected your PC" box appears, press **More info**, then
+  **Run anyway**.
+- **Mac**: if the Mac says it cannot check the app, press **Done**. Open **System Settings**,
+  **Privacy and Security**, scroll down and press **Open Anyway** next to Lecture Notes
+  Converter. Then open the app again.
 
 ## 2. Choose the AI that writes your notes
 
-Pick one. You can do both, and the app will use Claude first.
+A welcome screen opens the first time. It shows one card per AI. You can come back to it any
+time in **Settings**.
 
-**Your Claude subscription (best notes, no extra cost)**
+| AI | What you need | What to press |
+| --- | --- | --- |
+| Claude | Claude Pro or Max | **Sign in** (or **Install and sign in**) |
+| ChatGPT | ChatGPT Plus, Pro, Business or Edu | **Install and sign in** |
+| Gemini | Any Google account | **Install and sign in**, then choose "Sign in with Google" in the small window |
+| Free local AI | Nothing, runs on your computer | **Set up free AI** |
+| Claude API key | A key from console.anthropic.com | **Enter key** |
 
-```bash
-npm install -g @anthropic-ai/claude-code
-claude auth login
-```
+Pressing **Install and sign in** downloads that AI's helper into the app (a minute or two), then
+opens your browser. Sign in with the account you already pay for and come back to the app. The
+card turns green and says **Ready**.
 
-Sign in with the same account as your Claude subscription. A long lecture uses a good share of a
-Pro plan's usage for that session.
+Each card also has **Model** and **Effort**. Leave both on **Default** if unsure.
 
-**Free local AI (no account needed)**
+- **Model**: which version of that AI writes the notes. A bigger model gives deeper notes but
+  uses more of your plan. ChatGPT and free local AI show the models your account or computer
+  really has. Pick **Other** to type any model name.
+- **Effort**: how long the AI thinks before it writes. Higher effort helps with proofs and
+  hard maths, but is slower and uses more of your plan. Free local AI shows **Thinking** on or
+  off instead. Gemini has no effort setting.
 
-1. Install Ollama from https://ollama.com
-2. Run `ollama pull qwen3:8b` (needs about 16 GB of memory for good results)
+The choice is saved at once and used for the next notes, including **Remake**.
+
+**Use this** picks which AI writes your notes. **Automatic** uses the first ready one in this
+order: Claude, ChatGPT, Gemini, free local AI, API key. If one fails or runs out of use in the
+middle, the app moves to the next one by itself. If none is ready, the app still makes basic
+notes from the transcript, slides and class questions.
+
+**Free local AI**: the first press opens the Ollama download page. Install Ollama, open it, then
+press **Set up free AI** again. The app downloads a model of about 5 GB. A computer with 16 GB of
+memory gives good results.
+
+Notes made with a subscription cost nothing extra, but a long lecture uses a fair share of that
+plan's usage limit for the day.
 
 ## 3. Start the app
 
-```bash
-cd app
-npm start
-```
+Double-click **Lecture Notes Converter** on your desktop (Windows) or in Applications (Mac).
 
 The badge at the top right shows which AI will write the notes. Open **Settings** and press
 **Check setup** to see every part.
@@ -68,8 +81,7 @@ macOS asks for permission the first time. Allow all three in System Settings, Pr
 - **System Audio Recording** (for the meeting sound, needs macOS 14.2 or newer)
 - **Microphone** (only used when you switch your mic on)
 
-If you run the app from Terminal, macOS lists **Terminal** instead of the app. Allow Terminal, then
-quit and start the app again.
+After you allow Screen Recording, quit the app and open it again.
 
 ## 4. Record a live class or meeting
 
@@ -128,13 +140,32 @@ Your mic recording stays on your computer in the recording folder.
 You can also press **Open notes** to read them in your browser, where solutions can be folded,
 and **Download flashcards** to import them into Anki or Quizlet.
 
+## 4b. Make notes from a video playing on your computer
+
+Use this for a recorded session you can only watch, not download: a course player, a Teams or
+Zoom recording, a video in a browser or a file in your own media player.
+
+1. Open **Record** and choose **A video playing on my computer**.
+2. Pick the screen or the player window, and tick the box.
+3. Press **Start recording, then press play**, then play the video.
+   Keep it visible on screen so slides are caught. You can turn the volume down. The app still
+   hears the sound.
+4. When the video ends, press **Stop and make notes**.
+
+Your mic is never used in this mode. Tip: playing at 1.25x speed is fine. Faster than 1.5x makes
+speech to text less accurate.
+
 ## 5. Make notes from files
 
 1. Open **From files**.
 2. Drop in everything from the same lecture: the recording, the slides, a transcript and any
    handouts. Supported: MP4, MOV, MKV, WEBM, MP3, WAV, M4A, PDF, PPTX, DOCX, TXT, MD, SRT, VTT,
-   PNG and JPG. You can also paste a YouTube link if yt-dlp is installed (`pip install yt-dlp`).
-3. Press **Make notes**, then **Download PDF**.
+   PNG and JPG.
+3. Or paste a video link: YouTube, Vimeo, a course site and about 1,800 other sites work. If the
+   video has captions, the app uses them, which is faster and usually more accurate. Chapters
+   become marked moments, and the description (with its links) feeds the reading list.
+   Private or paid videos that need a sign in cannot be downloaded. For those, use step 4b.
+4. Press **Make notes**, then **Download PDF**.
 
 Tip: name a transcript file with the word "transcript" in it, so it is read as speech and not as
 a handout.
@@ -158,13 +189,12 @@ to try again at any time.
 
 | Setting | What it does |
 | --- | --- |
-| Which AI writes the notes | Automatic order, or force one AI |
+| Which AI writes the notes | Automatic order, or force one AI. Model and effort are on each AI card |
 | How deep | Deep (default), Standard or Quick |
 | Write the notes in | Any language, for example Hindi or Spanish |
 | Spoken language | Leave empty to detect it, or set it (en, hi, es) for better accuracy |
 | Speech model | Larger is more accurate and slower |
-| Local AI model | Which Ollama model to use |
-| Claude API key | Optional, stored encrypted on your computer |
+| Claude API key, Gemini API key | Optional, stored encrypted on your computer |
 | Extra instructions | Added to every note, for example "add exam tips for GATE" |
 | Save notes in | Where recordings and notes are kept |
 
@@ -180,9 +210,26 @@ By default in `Documents/LectureNotes`:
 
 | Problem | Fix |
 | --- | --- |
-| Badge says "Setup needed" | Run the setup script again, or set the Python path in Settings |
-| Badge says "No AI found" | Sign in to Claude Code or start Ollama (step 2) |
+| Badge says "No AI found" | Open Settings and press Sign in on one AI card (step 2) |
+| Sign in window did not open | Press Sign in again. The app opens the sign in page in your browser |
+| Gemini says not signed in | Press Sign in, pick "Sign in with Google" in the small window, then close it |
+| A video link fails | The site may need a sign in. Play it on your computer instead (step 4b) |
 | No meeting sound on Mac | Allow System Audio Recording, and use macOS 14.2 or newer |
 | Speech model download fails | The first run needs internet once to download the speech model |
 | Slides are missing | Record the whole screen, and keep the slides visible on screen |
-| Notes are too short with local AI | Use a larger model, or sign in to Claude Code |
+| Notes are too short with local AI | Use a larger model, or sign in to Claude, ChatGPT or Gemini |
+
+## For developers: run from source
+
+You need Python 3.10+, Node.js 22 and Git.
+
+```bash
+git clone https://github.com/rakeshkumarpanda/lecture-note-taker-converter
+cd lecture-note-taker-converter
+bash scripts/setup.sh            # Mac or Linux
+# Windows: powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+cd app && npm start
+```
+
+To make the installers yourself, push a tag such as `v0.2.0`. GitHub builds the Windows and both
+Mac installers and publishes them on the Releases page.

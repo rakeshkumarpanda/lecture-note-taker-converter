@@ -156,6 +156,43 @@ def parse_subtitles(text: str, speaker: str = "Speaker") -> list[Segment]:
     return out
 
 
+def parse_captions(text: str, speaker: str = "Speaker") -> list[Segment]:
+    """Read WebVTT captions from a video site, including automatic ones.
+
+    Automatic YouTube captions repeat each line two or three times as the text
+    scrolls. Each line is kept once, at the time it first appears.
+    """
+    out: list[Segment] = []
+    seen_last = ""
+    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
+        lines = [l for l in block.strip().split("\n") if l.strip()]
+        for i, line in enumerate(lines):
+            if "-->" not in line:
+                continue
+            times = list(_TS.finditer(line))
+            if len(times) < 2:
+                break
+            start, end = _secs(times[0]), _secs(times[1])
+            for raw in lines[i + 1:]:
+                body = re.sub(r"<[^>]+>", "", raw).replace("&nbsp;", " ").replace("&amp;", "&")
+                body = re.sub(r"\s+", " ", body).strip()
+                if not body or body == seen_last or body in ("[Music]", "[Applause]"):
+                    continue
+                seen_last = body
+                out.append(Segment(start, end, body, speaker))
+            break
+    # Join tiny caption lines into sentence sized pieces.
+    merged: list[Segment] = []
+    for seg in out:
+        if merged and len(merged[-1].text) < 160 and seg.start - merged[-1].end < 1.5 \
+                and not merged[-1].text.rstrip().endswith((".", "?", "!")):
+            last = merged[-1]
+            merged[-1] = Segment(last.start, max(last.end, seg.end), f"{last.text} {seg.text}", speaker)
+        else:
+            merged.append(seg)
+    return merged
+
+
 def parse_plain_transcript(text: str) -> list[Segment]:
     """Read a plain transcript. Lines like '00:12:01 Name: words' keep their time and name."""
     out: list[Segment] = []

@@ -9,14 +9,22 @@ from pathlib import Path
 
 @dataclass
 class Settings:
-    # Which AI writes the notes: auto, claude-code, ollama, anthropic-api, none, mock
+    # Which AI writes the notes: auto, claude-code, chatgpt, gemini, ollama, anthropic-api, none, mock
     backend: str = "auto"
-    # Order tried when backend is auto. Claude subscription first, free local AI next.
-    backend_order: list[str] = field(default_factory=lambda: ["claude-code", "ollama", "anthropic-api"])
+    # Order tried when backend is auto. Subscriptions first, free local AI next.
+    backend_order: list[str] = field(default_factory=lambda: ["claude-code", "chatgpt", "gemini", "ollama",
+                                                              "anthropic-api"])
     claude_model: str = ""                     # empty = Claude Code default
+    claude_effort: str = ""                    # empty = default, or low, medium, high, xhigh, max
+    chatgpt_model: str = ""                    # empty = Codex default
+    chatgpt_effort: str = ""                   # empty = default, or a level the model supports
+    gemini_model: str = ""                     # empty = Gemini CLI default
+    gemini_api_key: str = ""
     ollama_model: str = ""                     # empty = best installed model
     ollama_host: str = "http://localhost:11434"
+    ollama_think: str = ""                     # empty = model default, "on" or "off"
     anthropic_model: str = "claude-sonnet-5-5"
+    anthropic_effort: str = ""                 # empty = default, or low, medium, high, max
     anthropic_api_key: str = ""                # falls back to ANTHROPIC_API_KEY
 
     whisper_model: str = "auto"                # auto, tiny, base, small, medium, large-v3

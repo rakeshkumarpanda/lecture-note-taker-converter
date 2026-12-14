@@ -25,29 +25,34 @@ switch lets you control it by hand too.
 
 ## Which AI writes the notes
 
-1. **Claude, through Claude Code**, if it is installed and signed in with your Claude subscription.
-   This costs nothing beyond your plan and gives the best notes.
-2. **Free local AI through Ollama**, if Claude is not available.
-3. **A Claude API key**, if you add one in Settings.
+Pick one on the app's screen and sign in with the account you already have. No terminal.
 
-If none of these is available, the app still makes notes from the transcript, slides and class
-questions, and tells you how to get full notes.
+1. **Claude** with your Claude Pro or Max plan
+2. **ChatGPT** with your ChatGPT plan
+3. **Gemini** with your Google account
+4. **Free local AI** through Ollama, on your own computer
+5. **An API key** (Claude), if you prefer to pay per use
+
+In Automatic mode the app uses the first one that is ready and moves to the next if one fails.
+If none is available, it still makes notes from the transcript, slides and class questions.
 
 Speech to text always runs on your own computer with Whisper, for free.
 
+## What you can make notes from
+
+- A live class or meeting on Teams, Zoom, Meet, Webex or any other app
+- A video playing on your computer, such as a recorded session or course player
+- A video link: YouTube and about 1,800 other sites (uses the video's own captions when it has them)
+- Files: audio, video, PDF, PowerPoint, Word, text, subtitles, transcripts and pictures
+
 ## Get started
 
-See the step by step guide: [docs/USAGE.md](docs/USAGE.md).
+1. Download the installer for your computer from the
+   [Releases page](https://github.com/rakeshkumarpanda/lecture-note-taker-converter/releases/latest).
+2. Double-click it.
+3. Pick your AI on the welcome screen and press Sign in.
 
-Short version:
-
-```bash
-git clone https://github.com/rakeshkumarpanda/lecture-note-taker-converter
-cd lecture-note-taker-converter
-bash scripts/setup.sh            # Mac
-# or on Windows (PowerShell):  powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
-cd app && npm start
-```
+Full guide: [docs/USAGE.md](docs/USAGE.md).
 
 ## Project layout
 

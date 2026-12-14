@@ -89,3 +89,21 @@ main { max-width: 980px; margin: 0 auto; padding: 1.4rem 1.2rem 3rem; }
 .answer { white-space: pre-wrap; background: #f6f8fa; border-radius: 8px; padding: .8rem; margin-top: .8rem; max-height: 50vh; overflow-y: auto; }
 .answer:empty { display: none; }
 .tag { font-size: .75rem; background: #fef7e0; color: var(--warn); border-radius: 999px; padding: 0 .5rem; margin-left: .4rem; }
+
+/* AI accounts */
+.ai-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .8rem; margin: .8rem 0; }
+.ai-card { border: 1px solid var(--line); border-radius: 10px; padding: .8rem 1rem; display: flex; flex-direction: column; gap: .4rem; background: #fff; }
+.ai-card.chosen { border-color: var(--accent); box-shadow: 0 0 0 3px #d2e3fc; }
+.ai-card h4 { margin: 0; font-size: 1rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.ai-card .state { font-size: .75rem; border-radius: 999px; padding: 0 .55rem; background: #eef0f3; color: var(--muted); font-weight: 500; }
+.ai-card .state.ok { background: #e6f4ea; color: var(--ok); }
+.ai-card .actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; }
+.ai-card button { font-size: .85rem; padding: .35rem .7rem; }
+.sheet-body.wide { width: min(860px, 94vw); }
+.steps li { margin-bottom: 1rem; }
+.mode-pick { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin: .4rem 0 1rem; }
+.mode { border: 2px solid var(--line); border-radius: 10px; padding: .7rem .9rem; display: flex; gap: .6rem; align-items: flex-start; cursor: pointer; }
+.mode:has(input:checked) { border-color: var(--accent); background: #f4f8ff; }
+.ai-card .pick { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; font-size: .8rem; color: var(--muted); }
+.ai-card .pick label { display: flex; flex-direction: column; gap: .15rem; }
+.ai-card .pick input, .ai-card .pick select { font-size: .82rem; padding: .3rem .4rem; }

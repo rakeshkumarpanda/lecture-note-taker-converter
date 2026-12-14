@@ -37,6 +37,13 @@ contextBridge.exposeInMainWorld('api', {
   pushState: (st) => ipcRenderer.send('rec:state', st),
   onRecState: (fn) => ipcRenderer.on('rec:state', (_e, st) => fn(st)),
 
+  aiTools: () => ipcRenderer.invoke('ai:tools'),
+  aiInstall: (name) => ipcRenderer.invoke('ai:install', name),
+  aiLogin: (name) => ipcRenderer.invoke('ai:login', name),
+  aiCancel: (name) => ipcRenderer.invoke('ai:cancel', name),
+  aiModels: (fresh) => ipcRenderer.invoke('ai:models', fresh),
+  onAiLog: (fn) => ipcRenderer.on('ai:log', (_e, ev) => fn(ev)),
+
   onEngine: (fn) => ipcRenderer.on('engine:event', (_e, ev) => fn(ev)),
   onHotkey: (fn) => ipcRenderer.on('hotkey', (_e, k) => fn(k)),
 });

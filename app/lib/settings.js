@@ -5,9 +5,17 @@ const path = require('path');
 const os = require('os');
 
 const DEFAULTS = {
-  backend: 'auto',              // auto, claude-code, ollama, anthropic-api, none
-  ollamaModel: '',
+  backend: 'auto',              // auto, claude-code, chatgpt, gemini, ollama, anthropic-api, none
+  // Model and effort for each AI. Empty means that AI's own default.
   claudeModel: '',
+  claudeEffort: '',
+  chatgptModel: '',
+  chatgptEffort: '',
+  geminiModel: '',
+  ollamaModel: '',
+  ollamaThink: '',
+  anthropicModel: 'claude-sonnet-5-5',
+  anthropicEffort: '',
   depth: 'deep',                // quick, standard, deep
   notesLanguage: 'English',
   spokenLanguage: '',           // empty = detect
@@ -18,6 +26,8 @@ const DEFAULTS = {
   includeTranscript: true,
   customInstructions: '',
   apiKeyEnc: '',
+  geminiKeyEnc: '',
+  welcomed: false,
 };
 
 class Settings {
@@ -36,20 +46,21 @@ class Settings {
   }
 
   publicView() {
-    const { apiKeyEnc, ...rest } = this.data;
-    return { ...rest, hasApiKey: Boolean(apiKeyEnc) };
+    const { apiKeyEnc, geminiKeyEnc, ...rest } = this.data;
+    return { ...rest, hasApiKey: Boolean(apiKeyEnc), hasGeminiKey: Boolean(geminiKeyEnc) };
   }
 
   update(patch) {
     const next = { ...patch };
-    if ('apiKey' in next) {
-      const key = String(next.apiKey || '').trim();
-      delete next.apiKey;
-      if (!key) this.data.apiKeyEnc = '';
+    for (const [field, store] of [['apiKey', 'apiKeyEnc'], ['geminiKey', 'geminiKeyEnc']]) {
+      if (!(field in next)) continue;
+      const key = String(next[field] || '').trim();
+      delete next[field];
+      if (!key) this.data[store] = '';
       else if (this.safe && this.safe.isEncryptionAvailable()) {
-        this.data.apiKeyEnc = 'enc:' + this.safe.encryptString(key).toString('base64');
+        this.data[store] = 'enc:' + this.safe.encryptString(key).toString('base64');
       } else {
-        this.data.apiKeyEnc = 'raw:' + Buffer.from(key).toString('base64');
+        this.data[store] = 'raw:' + Buffer.from(key).toString('base64');
       }
     }
     for (const k of Object.keys(next)) if (k in DEFAULTS) this.data[k] = next[k];
@@ -58,7 +69,11 @@ class Settings {
   }
 
   apiKey() {
-    const v = this.data.apiKeyEnc || '';
+    return this.secret('apiKeyEnc');
+  }
+
+  secret(field) {
+    const v = this.data[field] || '';
     try {
       if (v.startsWith('enc:')) return this.safe.decryptString(Buffer.from(v.slice(4), 'base64'));
       if (v.startsWith('raw:')) return Buffer.from(v.slice(4), 'base64').toString();
@@ -71,8 +86,15 @@ class Settings {
     const d = this.data;
     return {
       backend: process.env.LNC_BACKEND || d.backend,
-      ollama_model: d.ollamaModel,
       claude_model: d.claudeModel,
+      claude_effort: d.claudeEffort,
+      chatgpt_model: d.chatgptModel,
+      chatgpt_effort: d.chatgptEffort,
+      gemini_model: d.geminiModel,
+      ollama_model: d.ollamaModel,
+      ollama_think: d.ollamaThink,
+      anthropic_model: d.anthropicModel || 'claude-sonnet-5-5',
+      anthropic_effort: d.anthropicEffort,
       depth: d.depth,
       notes_language: d.notesLanguage,
       language: d.spokenLanguage,

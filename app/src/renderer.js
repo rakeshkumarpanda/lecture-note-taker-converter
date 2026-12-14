@@ -38,6 +38,7 @@ $$('.tab').forEach((b) => b.addEventListener('click', () => {
   $$('.tab').forEach((x) => x.classList.toggle('active', x === b));
   $$('.panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${b.dataset.tab}`));
   if (b.dataset.tab === 'library') loadLibrary();
+  if (b.dataset.tab === 'settings') renderAiCards();
   if (b.dataset.tab === 'record' && !state.recorder) loadSources();
 }));
 
@@ -53,12 +54,12 @@ async function refreshBadge() {
   }
   const ai = r.report.ai;
   const settings = await api.getSettings();
-  const order = settings.backend === 'auto' ? ['claude-code', 'ollama', 'anthropic-api'] : [settings.backend];
+  const order = settings.backend === 'auto' ? AI_ORDER : [settings.backend];
   const first = order.find((k) => ai[k] && ai[k].ready);
   if (settings.backend === 'none') {
     badge.textContent = 'Notes AI: off'; badge.className = 'badge warn';
   } else if (first) {
-    badge.textContent = 'Notes AI: ' + { 'claude-code': 'Claude (subscription)', ollama: 'Free local AI', 'anthropic-api': 'Claude API' }[first];
+    badge.textContent = 'Notes AI: ' + AI_CARDS.find((c) => c.key === first).short;
     badge.className = 'badge ok';
     badge.title = ai[first].label + ' ' + ai[first].detail;
   } else {
@@ -72,6 +73,176 @@ async function refreshBadge() {
   }
   return r;
 }
+
+// ------------------------------------------------------------ AI accounts
+const AI_ORDER = ['claude-code', 'chatgpt', 'gemini', 'ollama', 'anthropic-api'];
+const AI_CARDS = [
+  { key: 'claude-code', tool: 'claude', title: 'Claude', short: 'Claude (subscription)',
+    about: 'Uses your Claude Pro or Max plan. Best for deep notes and maths.' },
+  { key: 'chatgpt', tool: 'codex', title: 'ChatGPT', short: 'ChatGPT (subscription)',
+    about: 'Uses your ChatGPT Plus, Pro, Business or Edu plan.' },
+  { key: 'gemini', tool: 'gemini', title: 'Gemini', short: 'Gemini (Google)',
+    about: 'Uses your Google account. Free use each day, more with Google AI Pro.' },
+  { key: 'ollama', tool: 'ollama', title: 'Free local AI', short: 'Free local AI',
+    about: 'Runs on this computer with Ollama. Free and private, but slower and simpler notes.' },
+  { key: 'anthropic-api', tool: null, title: 'Claude API key', short: 'Claude API',
+    about: 'Pay per use with a key from console.anthropic.com. Most people do not need this.' },
+];
+const aiBusy = new Set();
+// Where each AI keeps its chosen model and effort in Settings.
+const AI_PICK = {
+  'claude-code': { model: 'claudeModel', effort: 'claudeEffort' },
+  chatgpt: { model: 'chatgptModel', effort: 'chatgptEffort' },
+  gemini: { model: 'geminiModel', effort: null },
+  ollama: { model: 'ollamaModel', effort: 'ollamaThink', effortName: 'Thinking' },
+  'anthropic-api': { model: 'anthropicModel', effort: 'anthropicEffort' },
+};
+
+function pickerHtml(c, settings, models, prefix) {
+  const pick = AI_PICK[c.key];
+  const info = (models && models[c.key]) || { models: [], efforts: [] };
+  const cur = settings[pick.model] || '';
+  const list = [...info.models];
+  if (cur && !list.some((m) => m.id === cur)) list.push({ id: cur, label: cur });
+  const opts = list.map((m) => `<option value="${esc(m.id)}" ${cur === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('');
+  let html = `<div class="pick"><label>Model
+      <select data-pick="${pick.model}" data-model><option value="">Default</option>${opts}
+        <option value="__other">Other, type a name…</option></select>
+      <input type="text" class="hidden" data-other="${pick.model}" placeholder="Model name, then press Enter" spellcheck="false"></label>`;
+  if (pick.effort && info.efforts.length) {
+    const cur = settings[pick.effort] || '';
+    html += `<label>${pick.effortName || 'Effort'}
+      <select data-pick="${pick.effort}"><option value="">Default</option>${info.efforts.map((e) =>
+      `<option value="${esc(e.id)}" ${cur === e.id ? 'selected' : ''}>${esc(e.label)}</option>`).join('')}</select></label>`;
+  }
+  return html + '</div>';
+}
+document.addEventListener('change', async (e) => {
+  const other = e.target.closest('[data-other]');
+  if (other) {
+    const name = other.value.trim();
+    if (!name) return;
+    await api.setSettings({ [other.dataset.other]: name });
+    toast('Saved. The next notes use this choice.', 2000);
+    renderAiCards();
+    return;
+  }
+  const el = e.target.closest('[data-pick]');
+  if (!el) return;
+  if (el.value === '__other') {
+    const box = el.parentElement.querySelector('[data-other]');
+    box.classList.remove('hidden');
+    box.focus();
+    return;
+  }
+  await api.setSettings({ [el.dataset.pick]: el.value.trim() });
+  // Keep the copy on the other screen in step.
+  $$(`[data-pick="${el.dataset.pick}"]`).forEach((o) => { if (o !== el) o.value = el.value.trim(); });
+  toast('Saved. The next notes use this choice.', 2000);
+});
+
+function aiLogBoxes() { return [$('#ai-log'), $('#welcome-log')]; }
+function aiLog(line) {
+  for (const box of aiLogBoxes()) {
+    box.classList.remove('hidden');
+    box.textContent = (box.textContent + '\n' + line).trim().split('\n').slice(-12).join('\n');
+  }
+}
+api.onAiLog((ev) => aiLog(ev.line));
+
+async function renderAiCards() {
+  const [tools, settings, doc, models] = await Promise.all([api.aiTools(), api.getSettings(), api.doctor(),
+    api.aiModels().catch(() => null)]);
+  const ai = doc.ok ? doc.report.ai : {};
+  const byTool = Object.fromEntries(tools.map((t) => [t.name, t]));
+  const build = (prefix) => AI_CARDS.map((c) => {
+    const st = ai[c.key] || { ready: false, detail: doc.ok ? 'unknown' : 'notes engine not ready' };
+    const installed = (c.tool && byTool[c.tool] && byTool[c.tool].installedByApp) || !/not installed/.test(st.detail);
+    let state; let buttons = '';
+    if (st.ready) state = '<span class="state ok">Ready</span>';
+    else if (c.tool && byTool[c.tool] && !installed) state = '<span class="state">Not installed</span>';
+    else state = `<span class="state">${byTool[c.tool] ? 'Sign in needed' : 'Not set up'}</span>`;
+    const busy = aiBusy.has(c.key);
+    if (byTool[c.tool]) {
+      if (!installed) buttons += `<button class="primary" data-ai="install" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Installing…' : 'Install and sign in'}</button>`;
+      else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for sign in…' : 'Sign in'}</button>`;
+      else buttons += `<button class="link" data-ai="login" data-key="${c.key}">Switch account</button>`;
+    } else if (c.key === 'ollama' && !st.ready) {
+      buttons += `<button class="primary" data-ai="install" data-key="ollama" ${busy ? 'disabled' : ''}>${busy ? 'Downloading…' : 'Set up free AI'}</button>`;
+    } else if (c.key === 'anthropic-api') {
+      buttons += `<button class="ghost" data-ai="key" data-key="${c.key}">${settings.hasApiKey ? 'Change key' : 'Enter key'}</button>`;
+    }
+    const chosen = settings.backend === c.key;
+    buttons += chosen ? '<span class="muted small">Chosen</span>'
+      : `<button class="ghost" data-ai="use" data-key="${c.key}">Use this</button>`;
+    return `<div class="ai-card ${chosen ? 'chosen' : ''}"><h4>${esc(c.title)} ${state}</h4>
+      <div class="muted small">${esc(c.about)}</div>
+      ${st.ready ? '' : `<div class="small">${esc(st.detail)}</div>`}
+      ${pickerHtml(c, settings, models, prefix)}
+      <div class="actions">${buttons}</div></div>`;
+  }).join('') + `<div class="ai-card ${settings.backend === 'auto' ? 'chosen' : ''}"><h4>Automatic</h4>
+      <div class="muted small">Uses the first ready AI in this order: Claude, ChatGPT, Gemini, free local AI, API key.</div>
+      <div class="actions">${settings.backend === 'auto' ? '<span class="muted small">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div>`;
+  $('#ai-cards').innerHTML = build('s');
+  $('#welcome-cards').innerHTML = build('w');
+  $('#s-backend').value = settings.backend;
+}
+
+async function aiAction(action, key) {
+  const card = AI_CARDS.find((c) => c.key === key);
+  if (action === 'use') {
+    await api.setSettings({ backend: key });
+  } else if (action === 'key') {
+    document.querySelector('[data-tab=settings]').click();
+    $('#welcome').classList.add('hidden');
+    $('#s-apiKey').focus();
+    return;
+  } else if (action === 'install' || action === 'login') {
+    aiBusy.add(key); renderAiCards();
+    try {
+      if (action === 'install') {
+        aiLog(key === 'ollama' ? 'Setting up free local AI…' : `Installing ${card.title}. This takes a minute or two.`);
+        const r = await api.aiInstall(card.tool);
+        if (!r.ok) { aiLog(r.error); toast(r.error, 7000); return; }
+        if (key === 'ollama') { aiLog('Free local AI is ready.'); await api.setSettings({ backend: 'auto' }); return; }
+        aiLog(`${card.title} is installed. Opening sign in.`);
+      }
+      aiLog(`Sign in to ${card.title} in the browser window that opens, then come back here.`);
+      const r = await api.aiLogin(card.tool);
+      if (r && r.error) { aiLog(r.error); toast(r.error, 7000); }
+      if (key !== 'gemini') await api.setSettings({ backend: key });
+      else { aiLog('When you have signed in, press "Check again".'); await api.setSettings({ backend: key }); }
+    } finally {
+      aiBusy.delete(key);
+    }
+  }
+  await renderAiCards();
+  refreshBadge();
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-ai]');
+  if (b) aiAction(b.dataset.ai, b.dataset.key);
+});
+
+// ------------------------------------------------------------ welcome
+async function showWelcome() {
+  const w = $('#welcome');
+  w.classList.remove('hidden');
+  const perm = $('#welcome-perm-text');
+  if (state.info.platform === 'darwin' && state.info.screenAccess !== 'granted') {
+    perm.textContent = 'Your Mac asks once. Turn on Lecture Notes Converter under Screen Recording, then reopen the app.';
+    $('#welcome-perm-btn').classList.remove('hidden');
+  } else {
+    perm.textContent = state.info.platform === 'darwin' ? 'Already allowed.' : 'Nothing to do on this computer.';
+  }
+  renderAiCards();
+}
+$('#welcome-perm-btn').onclick = () => api.openPrivacy();
+$('#welcome-done').onclick = async () => {
+  await api.setSettings({ welcomed: true });
+  $('#welcome').classList.add('hidden');
+  refreshBadge();
+};
 
 // ------------------------------------------------------------ record tab
 async function loadSources() {
@@ -115,7 +286,7 @@ async function loadSources() {
 function updateStart() {
   $('#rec-start').disabled = !(state.sourceId && $('#consent').checked) || state.busy;
   const hint = $('#rec-hint');
-  if (!$('#consent').checked) hint.textContent = 'Tick the box above to confirm everyone knows about the recording.';
+  if (!$('#consent').checked) hint.textContent = 'Tick the box above first.';
   else if (!state.sourceId) hint.textContent = 'Choose a screen or window.';
   else hint.textContent = 'Tip: choosing the whole screen catches slides even when the meeting window moves.';
 }
@@ -153,9 +324,26 @@ function pushState() {
     : { recording: false, micOn: false, hasMic: false, elapsed: 0, micLevel: 0 });
 }
 
+function recMode() {
+  return (document.querySelector('input[name=recmode]:checked') || {}).value || 'meeting';
+}
+function applyRecMode() {
+  const playback = recMode() === 'playback';
+  $('#mic-options').classList.toggle('hidden', playback);
+  $('#consent-text').textContent = playback
+    ? 'I have the right to use this video for my own study notes.'
+    : 'Everyone on this call knows it is being recorded, or I have the right to record it.';
+  $('#rec-title').placeholder = playback ? 'For example: Machine Learning course, lesson 3' : 'For example: Data Structures, week 5';
+  $('#rec-start').textContent = playback ? 'Start recording, then press play' : 'Start recording';
+}
+document.querySelectorAll('input[name=recmode]').forEach((r) => r.addEventListener('change', applyRecMode));
+
 async function startRecording() {
-  const micMode = (document.querySelector('input[name=mic]:checked') || {}).value || 'auto';
+  // A video playing on this computer needs no mic at all.
+  const playback = recMode() === 'playback';
+  const micMode = playback ? 'off' : ((document.querySelector('input[name=mic]:checked') || {}).value || 'auto');
   state.micMode = micMode;
+  state.recMode = recMode();
   const rec = new LectureRecorder({
     onLevel: (m, mic) => {
       lastMicLevel = mic;
@@ -174,6 +362,10 @@ async function startRecording() {
     $('#rec-setup').classList.add('hidden');
     $('#rec-live').classList.remove('hidden');
     $('#mic-switch').disabled = !r.hasMic;
+    $('#voice-box').classList.toggle('hidden', micMode === 'off');
+    $('#rec-live-help').textContent = playback
+      ? 'Now press play in your video player. Keep the video visible on screen so slides are caught. Press Stop when it ends.'
+      : 'You can minimise this window. Recording keeps going in the background.';
     setMicButton();
     state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); pushState(); }, 400);
     if (!r.hasMeetingAudio) {
@@ -199,7 +391,7 @@ async function stopRecording(makeNotes) {
   for (const sp of state.voiceSpans) if (sp.end === null) sp.end = end;
   await rec.stop();
   pushState();
-  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode });
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode });
   $('#rec-live').classList.add('hidden');
   $('#rec-setup').classList.remove('hidden');
   if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
@@ -429,11 +621,12 @@ let searchTimer;
 $('#lib-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLibrary, 250); });
 
 // ------------------------------------------------------------ settings
-const FIELDS = ['backend', 'depth', 'notesLanguage', 'spokenLanguage', 'whisperModel', 'ollamaModel', 'customInstructions', 'outputDir', 'pythonPath'];
+const FIELDS = ['backend', 'depth', 'notesLanguage', 'spokenLanguage', 'whisperModel', 'customInstructions', 'outputDir', 'pythonPath'];
 async function loadSettings() {
   const s = await api.getSettings();
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
+  $('#s-geminiKey').placeholder = s.hasGeminiKey ? 'Saved. Type a new key to replace it.' : 'AIza…';
   $('#s-apiKey').placeholder = s.hasApiKey ? 'Saved. Type a new key to replace, or clear and save to remove.' : 'sk-ant-…';
   const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'auto'}"]`);
   if (micRadio) micRadio.checked = true;
@@ -445,8 +638,12 @@ $('#s-save').onclick = async () => {
   patch.includeTranscript = $('#s-includeTranscript').checked;
   const key = $('#s-apiKey').value;
   if (key) patch.apiKey = key;
+  const gkey = $('#s-geminiKey').value;
+  if (gkey) patch.geminiKey = gkey;
   await api.setSettings(patch);
   $('#s-apiKey').value = '';
+  $('#s-geminiKey').value = '';
+  renderAiCards();
   $('#s-saved').textContent = 'Saved';
   setTimeout(() => { $('#s-saved').textContent = ''; }, 2000);
   loadSettings();
@@ -485,4 +682,6 @@ document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('
   loadSources();
   refreshBadge();
   renderFiles();
+  const s = await api.getSettings();
+  if (!s.welcomed && !state.info.smoke) showWelcome();
 })();
