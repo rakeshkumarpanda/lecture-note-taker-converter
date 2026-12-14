@@ -73,7 +73,6 @@ jobs:
   web-link:
     name: Video link check (YouTube, may be blocked on CI)
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -85,10 +84,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - working-directory: engine
         run: pip install -e .
+      # YouTube often refuses cloud servers ("confirm you're not a bot"). That is
+      # reported as a warning, not a failure, since home computers are not refused.
       - name: Notes from a short public video, using its captions
         working-directory: engine
         run: |
-          python -m lecturenotes process "https://www.youtube.com/watch?v=jNQXAC9IVRw" -o /tmp/web --backend none --json | tail -n 5
+          python -m lecturenotes process "https://www.youtube.com/watch?v=jNQXAC9IVRw" -o /tmp/web --backend none --json > /tmp/web.log || true
+          tail -n 5 /tmp/web.log
+          if grep -q "not a bot" /tmp/web.log; then
+            echo "::warning::YouTube refused this cloud server (bot check). Not a problem with the app."
+            exit 0
+          fi
           test -s /tmp/web/notes.md && head -n 30 /tmp/web/notes.md
 
   # A new version number in app/package.json on main publishes a new download page.
