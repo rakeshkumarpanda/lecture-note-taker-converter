@@ -91,10 +91,33 @@ jobs:
           python -m lecturenotes process "https://www.youtube.com/watch?v=jNQXAC9IVRw" -o /tmp/web --backend none --json | tail -n 5
           test -s /tmp/web/notes.md && head -n 30 /tmp/web/notes.md
 
+  # A new version number in app/package.json on main publishes a new download page.
+  version:
+    name: Is this a new version?
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(node -p "require('./app/package.json').version")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
   installers:
     name: Installer (${{ matrix.name }})
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
-    needs: [engine, app]
+    if: >-
+      github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/') ||
+      (github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true')
+    needs: [engine, app, version]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -137,8 +160,10 @@ jobs:
 
   release:
     name: Publish download page
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [installers]
+    if: >-
+      startsWith(github.ref, 'refs/tags/') ||
+      (github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true')
+    needs: [installers, version]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -149,6 +174,10 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Lecture Notes Converter ${{ needs.version.outputs.tag }}
+          make_latest: true
           files: out/*
           body: |
             Download the file for your computer, double-click it, and the app opens.

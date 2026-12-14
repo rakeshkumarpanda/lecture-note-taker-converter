@@ -231,5 +231,5 @@ bash scripts/setup.sh            # Mac or Linux
 cd app && npm start
 ```
 
-To make the installers yourself, push a tag such as `v0.2.0`. GitHub builds the Windows and both
-Mac installers and publishes them on the Releases page.
+To publish new installers, raise the version in `app/package.json` and push to main. GitHub
+builds the Windows and both Mac installers and publishes them on the Releases page.
