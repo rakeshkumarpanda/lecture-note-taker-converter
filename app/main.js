@@ -137,6 +137,7 @@ function closeMiniBar() {
 }
 
 async function makeNotes(inputs, title) {
+  await refreshProxy();
   const outDir = store.newFolder('notes', title);
   send('engine:event', { type: 'step', message: 'Starting', percent: 0, outDir });
   await engine.prepare();
@@ -240,6 +241,7 @@ function startApp() {
     settings = new Settings(app.getPath('userData'), safeStorage);
     store = new Store(() => settings.data.outputDir);
     tools = new Tools({ dir: path.join(app.getPath('userData'), 'tools'), shell });
+    refreshProxy();
     engine = new Engine({ app, settings, vendorDir: vendorDir(), extraEnv: () => tools.engineEnv() });
 
     // Screen and computer sound for getDisplayMedia. 'loopback' records what the
@@ -469,6 +471,25 @@ ipcMain.handle('ai:install', async (_e, name) => {
     return { ok: false, error: e.message };
   }
 });
+ipcMain.handle('ai:test', async (_e, name) => {
+  await refreshProxy();
+  return tools.test(name);
+});
+// Some computers reach the internet only through a proxy set in system settings.
+// The browser part of the app follows it by itself, the AI tools do not, so it is
+// passed on to them. With no proxy, stray proxy variables are cleared.
+async function refreshProxy() {
+  try {
+    const rule = await session.defaultSession.resolveProxy('https://api.anthropic.com');
+    const m = /^(PROXY|HTTPS)\s+([^;\s]+)/i.exec(rule || '');
+    if (m) {
+      const url = `${m[1].toUpperCase() === 'HTTPS' ? 'https' : 'http'}://${m[2]}`;
+      tools.proxy = { HTTPS_PROXY: url, HTTP_PROXY: url, https_proxy: url, http_proxy: url };
+    } else if (/^DIRECT/i.test(rule || '')) {
+      tools.proxy = { HTTPS_PROXY: null, HTTP_PROXY: null, https_proxy: null, http_proxy: null, ALL_PROXY: null, all_proxy: null };
+    }
+  } catch (_) { /* keep what we had */ }
+}
 ipcMain.handle('ai:login', async (_e, name) => {
   try {
     const ok = await tools.login(name, (line) => send('ai:log', { name, line }));

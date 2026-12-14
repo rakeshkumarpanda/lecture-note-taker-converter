@@ -15,6 +15,13 @@ const TOOLS = {
     plan: 'Claude Pro or Max',
     loginArgs: ['auth', 'login', '--claudeai'],
     logoutArgs: ['auth', 'logout'],
+    // The app keeps its own Claude sign-in and settings, apart from any Claude
+    // Code the user set up by hand. Settings there (a custom server address or
+    // proxy) cannot then break the notes.
+    homeVar: 'CLAUDE_CONFIG_DIR',
+    testArgs: ['-p', 'Reply with the single word OK.', '--output-format', 'text'],
+    // Variables that send Claude's traffic somewhere else. Cleared for the app's copy.
+    clearVars: ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'],
   },
   codex: {
     pkg: '@openai/codex',
@@ -22,6 +29,9 @@ const TOOLS = {
     plan: 'ChatGPT Plus, Pro, Business or Edu',
     loginArgs: ['login'],
     logoutArgs: ['logout'],
+    homeVar: 'CODEX_HOME',
+    testArgs: ['exec', '--skip-git-repo-check', 'Reply with the single word OK.'],
+    clearVars: ['OPENAI_BASE_URL', 'OPENAI_API_KEY'],
   },
   gemini: {
     pkg: '@google/gemini-cli',
@@ -29,6 +39,8 @@ const TOOLS = {
     plan: 'any Google account (Google AI Pro gives more use)',
     loginArgs: null, // Gemini CLI signs in from its own first screen, see loginGemini()
     logoutArgs: null,
+    testArgs: ['-p', 'Reply with the single word OK.'],
+    clearVars: [],
   },
 };
 
@@ -37,13 +49,44 @@ class Tools {
     this.dir = dir; // <userData>/tools
     this.shell = shell;
     this.busy = new Map();
+    this.proxy = {}; // set by main.js from the computer's own proxy setting
+  }
+
+  // Folder where the app keeps a tool's own sign-in, or null if the tool has none.
+  home(name) {
+    const t = TOOLS[name];
+    if (!t || !t.homeVar) return null;
+    const dir = path.join(this.dir, 'accounts', name);
+    fs.mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  // Extra environment for a tool installed by the app. A null value means
+  // "remove this variable".
+  toolEnv(name) {
+    const t = TOOLS[name];
+    const env = { ...this.proxy };
+    for (const k of t.clearVars || []) env[k] = null;
+    const home = this.home(name);
+    if (home) env[t.homeVar] = home;
+    return env;
+  }
+
+  // Applies toolEnv() to a full environment.
+  static merge(base, extra) {
+    const env = { ...base };
+    for (const [k, v] of Object.entries(extra)) {
+      if (v === null || v === undefined) delete env[k];
+      else env[k] = v;
+    }
+    return env;
   }
 
   // The installed app carries a full copy of npm next to it (resources/npm).
   npmCli() {
     const packed = process.resourcesPath && path.join(process.resourcesPath, 'npm', 'bin', 'npm-cli.js');
     if (packed && fs.existsSync(packed)) return packed;
-    return require.resolve('npm/bin/npm-cli.js');
+    return path.join(__dirname, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js');
   }
 
   nodeEnv(extra = {}) {
@@ -65,8 +108,9 @@ class Tools {
     const file = path.join(pkgDir, bin);
     if (!fs.existsSync(file)) return null;
     // A .js entry runs on the app's own Node.js. A native program runs as it is.
-    if (/\.(c|m)?js$/.test(file)) return { cmd: [process.execPath, file], env: { ELECTRON_RUN_AS_NODE: '1' } };
-    return { cmd: [file], env: {} };
+    const env = this.toolEnv(name);
+    if (/\.(c|m)?js$/.test(file)) return { cmd: [process.execPath, file], env: { ...env, ELECTRON_RUN_AS_NODE: '1' } };
+    return { cmd: [file], env };
   }
 
   // Environment for the Python engine, so it finds the tools installed here.
@@ -125,13 +169,19 @@ class Tools {
 
   // Runs the tool's sign-in. The tool opens the browser itself. Any web address it
   // prints is opened too, in case it could not.
-  login(name, onLine = () => {}) {
+  async login(name, onLine = () => {}) {
+    // A copy found elsewhere on the computer is not used for signing in. The app
+    // installs its own copy first, so the sign-in always belongs to this app.
+    if (!this.locate(name)) {
+      onLine(`Getting ${TOOLS[name].label} ready inside the app first. This takes a minute or two.`);
+      await this.install(name, onLine);
+    }
     if (name === 'gemini') return this.loginGemini(onLine);
     const t = TOOLS[name];
-    const loc = this.locate(name) || { cmd: [name], env: {} };
+    const loc = this.locate(name);
     return new Promise((resolve, reject) => {
       const child = spawn(loc.cmd[0], [...loc.cmd.slice(1), ...t.loginArgs], {
-        env: { ...process.env, ...loc.env, BROWSER: process.env.BROWSER || '' },
+        env: Tools.merge({ ...process.env, BROWSER: process.env.BROWSER || '' }, loc.env),
         shell: process.platform === 'win32' && /\.cmd$/i.test(loc.cmd[0]),
       });
       this.busy.set(name, child);
@@ -149,7 +199,7 @@ class Tools {
       };
       child.stdout.on('data', feed);
       child.stderr.on('data', feed);
-      child.on('error', reject);
+      child.on('error', (e) => reject(new Error(friendly(e, t.label))));
       const timer = setTimeout(() => child.kill(), 10 * 60 * 1000);
       child.on('close', (code) => {
         clearTimeout(timer);
@@ -180,10 +230,51 @@ class Tools {
     return Promise.resolve(true);
   }
 
+  // Sends one tiny question and reports in plain words whether the answer came back.
+  test(name) {
+    const t = TOOLS[name];
+    const loc = this.locate(name);
+    if (!loc) return Promise.resolve({ ok: false, message: `${t.label} is not set up in the app yet. Press Connect.` });
+    return new Promise((resolve) => {
+      const child = spawn(loc.cmd[0], [...loc.cmd.slice(1), ...t.testArgs], {
+        env: Tools.merge(process.env, loc.env), cwd: this.home(name) || this.dir, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let out = '';
+      const keep = (d) => { out = (out + d.toString()).slice(-4000); };
+      child.stdout.on('data', keep);
+      child.stderr.on('data', keep);
+      const timer = setTimeout(() => child.kill(), 120 * 1000);
+      child.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, message: friendly(e, t.label) }); });
+      child.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0 && /\bok\b/i.test(out)) resolve({ ok: true, message: `${t.label} answered. It is connected and ready to write notes.` });
+        else resolve({ ok: false, message: `${t.label} did not answer. ${explain(out, code)}` });
+      });
+    });
+  }
+
   cancel(name) {
     const c = this.busy.get(name);
     if (c) c.kill();
   }
 }
 
-module.exports = { Tools, TOOLS };
+// Plain words for the errors people actually see.
+function friendly(e, label) {
+  if (e && e.code === 'ENOENT') return `${label} is not set up in the app yet. Press Connect to set it up.`;
+  return (e && e.message) || String(e);
+}
+
+function explain(out, code) {
+  const text = String(out || '');
+  const last = text.trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ').slice(0, 300);
+  if (/ECONNREFUSED|connection refused/i.test(text)) return 'The connection was refused before it reached the AI. Check that a firewall, antivirus web shield or content blocker is not blocking this app, then press Test again.';
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(text)) return 'This computer could not find the AI on the internet. Check your internet connection.';
+  if (/ETIMEDOUT|timed out|timeout/i.test(text)) return 'The internet connection is too slow or blocked. Try again in a minute.';
+  if (/not logged in|log ?in|sign(ed)? in|authenticat|unauthori[sz]ed|401|invalid api key|oauth/i.test(text)) return 'You are not signed in. Press Sign in.';
+  if (/usage limit|rate limit|quota|429/i.test(text)) return 'Your plan has reached its usage limit for now. Try later or pick another AI.';
+  if (/certificate|SSL|self.signed/i.test(text)) return 'A security program on this computer is changing the internet connection. Allow this app in it.';
+  return last ? `It said: ${last}` : `It stopped with code ${code}.`;
+}
+
+module.exports = { Tools, TOOLS, explain };

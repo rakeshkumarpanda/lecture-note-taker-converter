@@ -33,15 +33,19 @@ time in **Settings**.
 
 | AI | What you need | What to press |
 | --- | --- | --- |
-| Claude | Claude Pro or Max | **Sign in** (or **Install and sign in**) |
-| ChatGPT | ChatGPT Plus, Pro, Business or Edu | **Install and sign in** |
-| Gemini | Any Google account | **Install and sign in**, then choose "Sign in with Google" in the small window |
+| Claude | Claude Pro or Max | **Connect** |
+| ChatGPT | ChatGPT Plus, Pro, Business or Edu | **Connect** |
+| Gemini | Any Google account | **Connect**, then choose "Sign in with Google" in the small window |
 | Free local AI | Nothing, runs on your computer | **Set up free AI** |
 | Claude API key | A key from console.anthropic.com | **Enter key** |
 
-Pressing **Install and sign in** downloads that AI's helper into the app (a minute or two), then
-opens your browser. Sign in with the account you already pay for and come back to the app. The
-card turns green and says **Ready**.
+Pressing **Connect** downloads that AI's helper into the app (a minute or two), then opens your
+browser. Sign in with the account you already pay for and come back to the app. The app then sends
+one short test question. The card turns green and says **Ready**.
+
+The app keeps its own sign-in, apart from any Claude Code, Codex or Gemini you set up yourself, so
+settings made elsewhere cannot break your notes. Press **Test** on a card at any time to check the
+connection. If it fails, the message says why in plain words.
 
 Each card also has **Model** and **Effort**. Leave both on **Default** if unsure.
 

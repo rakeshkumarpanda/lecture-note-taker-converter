@@ -60,12 +60,14 @@ class Tool:
 
     def run(self, args: list[str], timeout: int, **kw) -> subprocess.CompletedProcess:
         env = dict(os.environ)
-        env.update(self.env)
-        for k, v in kw.pop("env_extra", {}).items():
+        # A None value (null from the app) means the variable is removed.
+        for k, v in {**self.env, **kw.pop("env_extra", {})}.items():
             if v is None:
                 env.pop(k, None)
             else:
                 env[k] = v
+        if "input" not in kw:
+            kw.setdefault("stdin", subprocess.DEVNULL)
         return subprocess.run(self.cmd + args, capture_output=True, text=True, timeout=timeout, env=env,
                               encoding="utf-8", errors="replace", **kw)
 

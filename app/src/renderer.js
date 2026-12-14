@@ -158,16 +158,18 @@ async function renderAiCards() {
   const byTool = Object.fromEntries(tools.map((t) => [t.name, t]));
   const build = (prefix) => AI_CARDS.map((c) => {
     const st = ai[c.key] || { ready: false, detail: doc.ok ? 'unknown' : 'notes engine not ready' };
-    const installed = (c.tool && byTool[c.tool] && byTool[c.tool].installedByApp) || !/not installed/.test(st.detail);
+    // Only a copy set up by this app counts. Its sign-in belongs to this app.
+    const installed = Boolean(c.tool && byTool[c.tool] && byTool[c.tool].installedByApp) || (!byTool[c.tool] && !/not installed/.test(st.detail));
     let state; let buttons = '';
     if (st.ready) state = '<span class="state ok">Ready</span>';
     else if (c.tool && byTool[c.tool] && !installed) state = '<span class="state">Not installed</span>';
     else state = `<span class="state">${byTool[c.tool] ? 'Sign in needed' : 'Not set up'}</span>`;
     const busy = aiBusy.has(c.key);
     if (byTool[c.tool]) {
-      if (!installed) buttons += `<button class="primary" data-ai="install" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Installing…' : 'Install and sign in'}</button>`;
+      if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : 'Connect'}</button>`;
       else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for sign in…' : 'Sign in'}</button>`;
       else buttons += `<button class="link" data-ai="login" data-key="${c.key}">Switch account</button>`;
+      if (installed) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${busy ? 'disabled' : ''}>Test</button>`;
     } else if (c.key === 'ollama' && !st.ready) {
       buttons += `<button class="primary" data-ai="install" data-key="ollama" ${busy ? 'disabled' : ''}>${busy ? 'Downloading…' : 'Set up free AI'}</button>`;
     } else if (c.key === 'anthropic-api') {
@@ -198,6 +200,16 @@ async function aiAction(action, key) {
     $('#welcome').classList.add('hidden');
     $('#s-apiKey').focus();
     return;
+  } else if (action === 'test') {
+    aiBusy.add(key); renderAiCards();
+    try {
+      aiLog(`Testing ${card.title}: sending one short question…`);
+      const r = await api.aiTest(card.tool);
+      aiLog(r.message);
+      toast(r.message, 7000);
+    } finally {
+      aiBusy.delete(key);
+    }
   } else if (action === 'install' || action === 'login') {
     aiBusy.add(key); renderAiCards();
     try {
@@ -210,8 +222,16 @@ async function aiAction(action, key) {
       }
       aiLog(`Sign in to ${card.title} in the browser window that opens, then come back here.`);
       const r = await api.aiLogin(card.tool);
-      if (r && r.error) { aiLog(r.error); toast(r.error, 7000); }
-      if (key !== 'gemini') await api.setSettings({ backend: key });
+      if (r && r.error) { aiLog(r.error); toast(r.error, 7000); return; }
+      if (key !== 'gemini') {
+        await api.setSettings({ backend: key });
+        if (r && r.ok) {
+          aiLog(`Signed in. Testing ${card.title}: sending one short question…`);
+          const t = await api.aiTest(card.tool);
+          aiLog(t.message);
+          toast(t.message, 7000);
+        }
+      }
       else { aiLog('When you have signed in, press "Check again".'); await api.setSettings({ backend: key }); }
     } finally {
       aiBusy.delete(key);
