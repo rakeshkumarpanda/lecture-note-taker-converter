@@ -227,6 +227,7 @@ By default in `Documents/LectureNotes`:
 | Badge says "No AI found" | Open Settings and press Sign in on one AI card (step 2) |
 | Sign in window did not open | Press Sign in again. The app opens the sign in page in your browser |
 | Gemini says not signed in | Press Sign in, pick "Sign in with Google" in the small window, then close it |
+| Mac: "Could not list screens" although the switch is on | Press Fix and restart on the Record tab, then press Allow when the Mac asks. Each new version needs this once, because the app is not signed by Apple. By hand: in Screen & System Audio Recording, select Lecture Notes Converter, press the minus button, then reopen the app |
 | A video link fails | The app retries a busy site, then uses captions, then the speech, then plays the video in a hidden window. If all of that fails, the site needs a sign in. Play it on your computer instead (step 4b) |
 | Making notes stopped part way | Press Try again on the progress screen. Your inputs are kept |
 | No meeting sound on Mac | Allow System Audio Recording, and use macOS 14.2 or newer |

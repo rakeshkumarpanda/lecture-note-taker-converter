@@ -255,10 +255,15 @@ async function loadSources() {
   try {
     list = await api.listSources();
   } catch (e) {
-    box.innerHTML = `<p class="muted">Could not list screens: ${esc(e.message)}.</p>`;
     if (state.info && state.info.platform === 'darwin') {
-      box.innerHTML += '<button class="ghost" id="open-privacy">Open Screen Recording settings</button>';
+      box.innerHTML = `<p class="muted">Your Mac did not let the app see the screens. This often happens after an update, even when the switch for Lecture Notes Converter is already on. Press <b>Fix and restart</b>. The app clears the old permission and restarts. When the Mac asks, press Allow, then reopen the app once more.</p>
+        <button id="reset-screen">Fix and restart</button>
+        <button class="ghost" id="open-privacy">Open Screen Recording settings</button>
+        <p class="muted small">Details: ${esc(e.message)}</p>`;
+      $('#reset-screen').onclick = () => api.resetScreenAccess();
       $('#open-privacy').onclick = () => api.openPrivacy();
+    } else {
+      box.innerHTML = `<p class="muted">Could not list screens: ${esc(e.message)}.</p>`;
     }
     return;
   }

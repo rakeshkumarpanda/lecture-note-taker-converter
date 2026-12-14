@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('api', {
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   pickPython: () => ipcRenderer.invoke('dialog:pickPython'),
   openPrivacy: () => ipcRenderer.invoke('open:privacySettings'),
+  resetScreenAccess: () => ipcRenderer.invoke('privacy:resetScreen'),
   openUrl: (u) => ipcRenderer.invoke('open:url', u),
   pathOf: (file) => webUtils.getPathForFile(file),
 

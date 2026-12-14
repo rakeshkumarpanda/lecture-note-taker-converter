@@ -557,7 +557,15 @@ ipcMain.handle('engine:doctor', () => {
 });
 
 ipcMain.handle('sources:list', async () => {
-  const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } });
+  const opts = { types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 } };
+  let sources;
+  try {
+    sources = await desktopCapturer.getSources(opts);
+  } catch (e) {
+    // The Mac sometimes refuses the first ask right after the permission changed.
+    await new Promise((r) => setTimeout(r, 1500));
+    sources = await desktopCapturer.getSources(opts);
+  }
   return sources
     .filter((s) => !/Lecture Notes Converter/.test(s.name))
     .map((s) => ({ id: s.id, name: s.name, kind: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.toDataURL() }));
@@ -683,6 +691,19 @@ ipcMain.handle('dialog:pickPython', async () => {
 ipcMain.handle('open:privacySettings', () => {
   if (process.platform === 'darwin') shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
   else if (process.platform === 'win32') shell.openExternal('ms-settings:privacy-microphone');
+  return true;
+});
+// On a Mac the app is not signed by Apple, so each new version looks like a new app.
+// The old Screen Recording switch can stay on but no longer apply. Clearing it and
+// restarting makes the Mac ask again, for this version.
+ipcMain.handle('privacy:resetScreen', async () => {
+  if (process.platform !== 'darwin') return false;
+  const id = 'io.github.rakeshkumarpanda.lecturenotes';
+  for (const service of ['ScreenCapture', 'AudioCapture']) {
+    await new Promise((r) => execFile('/usr/bin/tccutil', ['reset', service, id], () => r()));
+  }
+  app.relaunch();
+  app.exit(0);
   return true;
 });
 ipcMain.handle('open:url', (_e, url) => {
