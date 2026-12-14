@@ -116,3 +116,31 @@ main { max-width: 980px; margin: 0 auto; padding: 1.4rem 1.2rem 3rem; }
 .tour-actions { align-items: center; margin-top: .8rem; }
 .tour-actions .grow { flex: 1; }
 .tour-hi { position: relative; z-index: 15; outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(32,33,36,.35); }
+
+/* Layout fixes (0.2.7) */
+.ai-card .actions { align-items: center; padding-top: .3rem; }
+.ai-card .actions .link { padding-left: 0; padding-right: 0; }
+.chosen-tag { display: inline-flex; align-items: center; height: 2rem; padding: 0 .7rem; border-radius: 8px; background: #e8f0fe; color: var(--accent); font-size: .85rem; font-weight: 600; }
+.ai-card h4 .state { white-space: nowrap; }
+.ai-card .detail { overflow-wrap: anywhere; }
+.sheet-body { display: flex; flex-direction: column; }
+.sheet-foot { position: sticky; bottom: -1.6rem; background: #fff; padding: .8rem 0 .2rem; margin-top: .6rem; border-top: 1px solid var(--line); justify-content: flex-end; }
+#tab-library .row-between h2 { white-space: nowrap; flex: none; }
+#tab-library .row-between { align-items: center; gap: 1.2rem; }
+.note-card .info { min-width: 12rem; flex: 1 1 14rem; }
+.note-card .actions { align-items: center; flex: 0 1 auto; }
+.note-card { flex-wrap: wrap; }
+.check { align-items: flex-start; }
+.check input[type=checkbox] { margin-top: .2rem; flex: none; }
+.ai-log { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; }
+.gemini-key { display: flex; gap: .4rem; align-items: flex-end; }
+.gemini-key label { flex: 1; display: flex; flex-direction: column; gap: .15rem; color: var(--muted); }
+.gemini-key input { font-size: .82rem; padding: .3rem .4rem; }
+.ai-card .alt-signin { align-self: flex-start; padding: 0; font-size: .8rem; }
+pre.doctor { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; overflow-y: auto; }
+.conn { display: flex; align-items: center; gap: .45rem; font-size: .8rem; color: var(--muted); }
+.conn .dot { width: .7rem; height: .7rem; border-radius: 50%; background: #c4c7cc; flex: none; }
+.conn.ok { color: var(--ok); } .conn.ok .dot { background: #1e8e3e; box-shadow: 0 0 0 3px #e6f4ea; }
+.conn.bad { color: #c5221f; } .conn.bad .dot { background: #d93025; box-shadow: 0 0 0 3px #fce8e6; }
+.conn.checking .dot { background: #f9ab00; animation: conn-pulse 1s infinite alternate; }
+@keyframes conn-pulse { from { opacity: .35; } to { opacity: 1; } }

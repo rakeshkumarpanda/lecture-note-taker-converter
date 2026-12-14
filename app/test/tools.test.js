@@ -17,7 +17,19 @@ test('each AI keeps its own sign-in folder and ignores stray settings', () => {
   assert.strictEqual(t.toolEnv('codex').CODEX_HOME, path.join(dir, 'accounts', 'codex'));
   const merged = Tools.merge({ ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', PATH: '/bin' }, env);
   assert.ok(!('ANTHROPIC_BASE_URL' in merged));
-  assert.strictEqual(merged.PATH, '/bin');
+  assert.ok(merged.PATH.startsWith(path.join(dir, 'node-bin')));
+});
+
+test('a "node" command is made for tools that need one while installing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tools-'));
+  const env = new Tools({ dir, shell: {} }).nodeEnv();
+  const shim = path.join(dir, 'node-bin', process.platform === 'win32' ? 'node.cmd' : 'node');
+  assert.ok(fs.existsSync(shim));
+  assert.ok(env.PATH.split(path.delimiter)[0] === path.join(dir, 'node-bin'));
+  if (process.platform !== 'win32') {
+    const out = require('child_process').execFileSync(shim, ['-e', 'console.log(process.versions.node)'], { env }).toString().trim();
+    assert.match(out, /^\d+\.\d+/);
+  }
 });
 
 test('test results are explained in plain words', () => {

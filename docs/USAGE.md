@@ -35,7 +35,7 @@ time in **Settings**.
 | --- | --- | --- |
 | Claude | Claude Pro or Max | **Connect** |
 | ChatGPT | ChatGPT Plus, Pro, Business or Edu | **Connect** |
-| Gemini | Any Google account | **Connect**, then choose "Sign in with Google" in the small window |
+| Gemini | Any Google account | **Connect**, sign in on the Google AI Studio page, press Create API key, paste the key on the card (free) |
 | Free local AI | Nothing, runs on your computer | **Set up free AI** |
 | Claude API key | A key from console.anthropic.com | **Enter key** |
 
@@ -44,8 +44,10 @@ browser. Sign in with the account you already pay for and come back to the app. 
 one short test question. The card turns green and says **Ready**.
 
 The app keeps its own sign-in, apart from any Claude Code, Codex or Gemini you set up yourself, so
-settings made elsewhere cannot break your notes. Press **Test** on a card at any time to check the
-connection. If it fails, the message says why in plain words.
+settings made elsewhere cannot break your notes. Press **Test connection** on a card at any time.
+A green dot means the AI answered. A red dot means it did not, and the message says why in plain
+words. The chosen AI is checked again by itself when you open Settings, if its last check is more
+than 10 minutes old.
 
 Each card also has **Model** and **Effort**. Leave both on **Default** if unsure.
 

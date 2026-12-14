@@ -473,7 +473,22 @@ ipcMain.handle('ai:install', async (_e, name) => {
 });
 ipcMain.handle('ai:test', async (_e, name) => {
   await refreshProxy();
-  return tools.test(name);
+  const extra = {};
+  if (name === 'gemini') {
+    const key = settings.secret('geminiKeyEnc');
+    if (key) extra.GEMINI_API_KEY = key;
+  }
+  return tools.test(name, extra);
+});
+// Gemini signs in on the web: Google AI Studio gives a free key in the browser.
+ipcMain.handle('ai:geminiWeb', async () => {
+  if (!tools.locate('gemini')) await tools.install('gemini', (line) => send('ai:log', { name: 'gemini', line }));
+  shell.openExternal('https://aistudio.google.com/apikey');
+  return true;
+});
+ipcMain.handle('ai:geminiWindow', async () => {
+  try { return { ok: await tools.login('gemini', (line) => send('ai:log', { name: 'gemini', line })) }; }
+  catch (e) { return { ok: false, error: e.message }; }
 });
 // Some computers reach the internet only through a proxy set in system settings.
 // The browser part of the app follows it by itself, the AI tools do not, so it is

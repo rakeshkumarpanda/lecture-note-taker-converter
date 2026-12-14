@@ -65,7 +65,8 @@ class Tools {
   // "remove this variable".
   toolEnv(name) {
     const t = TOOLS[name];
-    const env = { ...this.proxy };
+    const p = this.pathWithNode();
+    const env = { ...this.proxy, [p.key]: p.value };
     for (const k of t.clearVars || []) env[k] = null;
     const home = this.home(name);
     if (home) env[t.homeVar] = home;
@@ -89,8 +90,35 @@ class Tools {
     return path.join(__dirname, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js');
   }
 
+  // Most computers have no Node.js. Some tools run "node" while installing (Claude
+  // Code downloads its program that way). A small "node" command is made here that
+  // runs the app's own built-in Node.js, and put first on PATH.
+  nodeShim() {
+    const dir = path.join(this.dir, 'node-bin');
+    try {
+      fs.mkdirSync(dir, { recursive: true });
+      if (process.platform === 'win32') {
+        const body = `@echo off\r\nset ELECTRON_RUN_AS_NODE=1\r\n"${process.execPath}" %*\r\n`;
+        const f = path.join(dir, 'node.cmd');
+        if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== body) fs.writeFileSync(f, body);
+      } else {
+        const body = `#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec "${process.execPath}" "$@"\n`;
+        const f = path.join(dir, 'node');
+        if (!fs.existsSync(f) || fs.readFileSync(f, 'utf8') !== body) fs.writeFileSync(f, body, { mode: 0o755 });
+        fs.chmodSync(f, 0o755);
+      }
+    } catch (_) { /* the tool may still work without it */ }
+    return dir;
+  }
+
+  pathWithNode() {
+    const key = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+    return { key, value: this.nodeShim() + path.delimiter + (process.env[key] || '') };
+  }
+
   nodeEnv(extra = {}) {
-    return { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...extra };
+    const p = this.pathWithNode();
+    return { ...process.env, ELECTRON_RUN_AS_NODE: '1', [p.key]: p.value, ...extra };
   }
 
   // The command that runs a tool installed by the app, or null.
@@ -138,7 +166,7 @@ class Tools {
       } catch (e) {
         lastErr = e;
         if (attempt < 3) {
-          onLine(`The download stopped. Trying again (${attempt + 1} of 3)…`);
+          onLine(`That did not work (${e.message.slice(0, 160)}). Trying again (${attempt + 1} of 3)…`);
           await new Promise((r) => setTimeout(r, attempt * 5000));
         }
       }
@@ -156,13 +184,19 @@ class Tools {
     const args = [this.npmCli(), 'install', '--prefix', this.dir, '--no-audit', '--no-fund', '--loglevel', 'warn', `${t.pkg}@latest`];
     return new Promise((resolve, reject) => {
       const child = spawn(process.execPath, args, { env: this.nodeEnv(), cwd: this.dir });
-      const feed = (d) => d.toString().split(/\r?\n/).filter(Boolean).forEach(onLine);
+      const lastLines = [];
+      const feed = (d) => d.toString().split(/\r?\n/).filter(Boolean).forEach((l) => {
+        lastLines.push(l); if (lastLines.length > 20) lastLines.shift();
+      });
+      const started = Date.now();
+      const tick = setInterval(() => onLine(`Still setting up ${t.label}… ${Math.round((Date.now() - started) / 1000)} s`), 15000);
+      child.on('close', () => clearInterval(tick));
       child.stdout.on('data', feed);
       child.stderr.on('data', feed);
       child.on('error', reject);
       child.on('close', (code) => {
         if (code === 0 && this.locate(name)) resolve(true);
-        else reject(new Error(`Installing ${t.label} failed (code ${code}). Check your internet connection and try again.`));
+        else reject(new Error(`Setting up ${t.label} did not finish (code ${code}). ${explain(lastLines.join(' '), code)}`));
       });
     });
   }
@@ -188,7 +222,7 @@ class Tools {
       const opened = new Set();
       const feed = (d) => {
         for (const line of d.toString().split(/\r?\n/).filter(Boolean)) {
-          onLine(line);
+          if (/https:\/\/|code|success|logged|signed|error|fail/i.test(line)) onLine(line);
           const m = line.match(/https:\/\/\S+/);
           if (m && !opened.has(m[0])) {
             opened.add(m[0]);
@@ -231,13 +265,13 @@ class Tools {
   }
 
   // Sends one tiny question and reports in plain words whether the answer came back.
-  test(name) {
+  test(name, extraEnv = {}) {
     const t = TOOLS[name];
     const loc = this.locate(name);
     if (!loc) return Promise.resolve({ ok: false, message: `${t.label} is not set up in the app yet. Press Connect.` });
     return new Promise((resolve) => {
       const child = spawn(loc.cmd[0], [...loc.cmd.slice(1), ...t.testArgs], {
-        env: Tools.merge(process.env, loc.env), cwd: this.home(name) || this.dir, stdio: ['ignore', 'pipe', 'pipe'],
+        env: Tools.merge(process.env, { ...loc.env, ...extraEnv }), cwd: this.home(name) || this.dir, stdio: ['ignore', 'pipe', 'pipe'],
       });
       let out = '';
       const keep = (d) => { out = (out + d.toString()).slice(-4000); };

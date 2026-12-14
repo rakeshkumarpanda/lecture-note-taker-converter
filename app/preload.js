@@ -42,6 +42,8 @@ contextBridge.exposeInMainWorld('api', {
   aiInstall: (name) => ipcRenderer.invoke('ai:install', name),
   aiLogin: (name) => ipcRenderer.invoke('ai:login', name),
   aiTest: (name) => ipcRenderer.invoke('ai:test', name),
+  aiGeminiWeb: () => ipcRenderer.invoke('ai:geminiWeb'),
+  aiGeminiWindow: () => ipcRenderer.invoke('ai:geminiWindow'),
   aiCancel: (name) => ipcRenderer.invoke('ai:cancel', name),
   aiModels: (fresh) => ipcRenderer.invoke('ai:models', fresh),
   onAiLog: (fn) => ipcRenderer.on('ai:log', (_e, ev) => fn(ev)),

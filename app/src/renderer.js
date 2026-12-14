@@ -38,7 +38,7 @@ $$('.tab').forEach((b) => b.addEventListener('click', () => {
   $$('.tab').forEach((x) => x.classList.toggle('active', x === b));
   $$('.panel').forEach((p) => p.classList.toggle('active', p.id === `tab-${b.dataset.tab}`));
   if (b.dataset.tab === 'library') loadLibrary();
-  if (b.dataset.tab === 'settings') renderAiCards();
+  if (b.dataset.tab === 'settings') { renderAiCards(); autoCheckChosen(); }
   if (b.dataset.tab === 'record' && !state.recorder) loadSources();
 }));
 
@@ -151,6 +151,60 @@ function aiLog(line) {
 api.onAiLog((ev) => aiLog(ev.line));
 api.onToast((msg) => toast(msg, 9000));
 
+// The small "paste your Gemini key" box shown on the Gemini card after Connect.
+let geminiKeyOpen = false;
+function showGeminiKeyBox(open) { geminiKeyOpen = open; renderAiCards(); }
+document.addEventListener('click', async (e) => {
+  if (!e.target.closest('.gemini-key-save')) return;
+  const box = e.target.closest('.gemini-key');
+  const val = box.querySelector('input').value.trim();
+  if (!val) { toast('Paste the key first.', 4000); return; }
+  await api.setSettings({ geminiKey: val });
+  geminiKeyOpen = false;
+  aiLog('Gemini key saved. Testing Gemini…');
+  await testConnection('gemini');
+  refreshBadge();
+});
+
+// Live connection check: green when the AI answered, red when it did not.
+const conn = JSON.parse(localStorage.getItem('lnc-conn') || '{}');
+async function testConnection(key, quiet = false) {
+  const card = AI_CARDS.find((c) => c.key === key);
+  conn[key] = { state: 'checking', at: Date.now() };
+  renderAiCards();
+  let r;
+  try { r = card.tool ? await api.aiTest(card.tool) : { ok: false, message: 'Nothing to test.' }; }
+  catch (e) { r = { ok: false, message: e.message }; }
+  conn[key] = { state: r.ok ? 'ok' : 'bad', message: r.message, at: Date.now() };
+  localStorage.setItem('lnc-conn', JSON.stringify(conn));
+  if (!quiet || !r.ok) { aiLog(r.message); toast(r.message, 7000); }
+  renderAiCards();
+  return r;
+}
+// When Settings opens, the chosen AI is checked again if its last check is over 10 minutes old.
+async function autoCheckChosen() {
+  const st = await api.getSettings();
+  const card = AI_CARDS.find((c) => c.key === st.backend && c.tool && c.tool !== 'ollama');
+  if (!card) return;
+  const tools = await api.aiTools();
+  const t = tools.find((x) => x.name === card.tool);
+  if (!t || !t.installedByApp) return;
+  const c = conn[card.key];
+  if (c && (c.state === 'checking' || Date.now() - c.at < 10 * 60 * 1000)) return;
+  testConnection(card.key, true);
+}
+function connHtml(key) {
+  const c = conn[key];
+  if (!c) return '<div class="conn"><span class="dot"></span><span>Not tested yet</span></div>';
+  const ago = Math.max(0, Math.round((Date.now() - c.at) / 60000));
+  const when = ago < 1 ? 'just now' : ago < 60 ? `${ago} min ago` : new Date(c.at).toLocaleString();
+  if (c.state === 'checking') return '<div class="conn checking"><span class="dot"></span><span>Checking the connection…</span></div>';
+  const label = c.state === 'ok' ? `Connected, checked ${when}` : `Not connected, checked ${when}`;
+  return `<div class="conn ${c.state}" title="${esc(c.message || '')}"><span class="dot"></span><span>${label}</span></div>`;
+}
+
+function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
+
 async function renderAiCards() {
   const [tools, settings, doc, models] = await Promise.all([api.aiTools(), api.getSettings(), api.doctor(),
     api.aiModels().catch(() => null)]);
@@ -169,23 +223,28 @@ async function renderAiCards() {
       if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : 'Connect'}</button>`;
       else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for sign in…' : 'Sign in'}</button>`;
       else buttons += `<button class="link" data-ai="login" data-key="${c.key}">Switch account</button>`;
-      if (installed) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${busy ? 'disabled' : ''}>Test</button>`;
+      if (installed) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${busy || (conn[c.key] && conn[c.key].state === 'checking') ? 'disabled' : ''}>Test connection</button>`;
     } else if (c.key === 'ollama' && !st.ready) {
       buttons += `<button class="primary" data-ai="install" data-key="ollama" ${busy ? 'disabled' : ''}>${busy ? 'Downloading…' : 'Set up free AI'}</button>`;
     } else if (c.key === 'anthropic-api') {
       buttons += `<button class="ghost" data-ai="key" data-key="${c.key}">${settings.hasApiKey ? 'Change key' : 'Enter key'}</button>`;
     }
     const chosen = settings.backend === c.key;
-    buttons += chosen ? '<span class="muted small">Chosen</span>'
+    buttons += chosen ? '<span class="chosen-tag">Chosen</span>'
       : `<button class="ghost" data-ai="use" data-key="${c.key}">Use this</button>`;
     return `<div class="ai-card ${chosen ? 'chosen' : ''}"><h4>${esc(c.title)} ${state}</h4>
       <div class="muted small">${esc(c.about)}</div>
       ${st.ready ? '' : `<div class="small">${esc(st.detail)}</div>`}
+      ${byTool[c.tool] && installed ? connHtml(c.key) : ''}
       ${pickerHtml(c, settings, models, prefix)}
-      <div class="actions">${buttons}</div></div>`;
+      ${c.key === 'gemini' && (geminiKeyOpen || (installed && !st.ready)) ? `<div class="gemini-key"><label class="small">Gemini key
+        <input type="password" placeholder="Paste the key from Google AI Studio" autocomplete="off"></label>
+        <button class="ghost gemini-key-save">Save key</button></div>` : ''}
+      <div class="actions">${buttons}</div>
+      ${c.key === 'gemini' && installed ? '<button class="link small alt-signin" data-ai="gemini-window" data-key="gemini">Or sign in with Google in a small window</button>' : ''}</div>`;
   }).join('') + `<div class="ai-card ${settings.backend === 'auto' ? 'chosen' : ''}"><h4>Automatic</h4>
       <div class="muted small">Uses the first ready AI in this order: Claude, ChatGPT, Gemini, free local AI, API key.</div>
-      <div class="actions">${settings.backend === 'auto' ? '<span class="muted small">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div>`;
+      <div class="actions">${settings.backend === 'auto' ? '<span class="chosen-tag">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div>`;
   $('#ai-cards').innerHTML = build('s');
   $('#welcome-cards').innerHTML = build('w');
   $('#s-backend').value = settings.backend;
@@ -201,12 +260,21 @@ async function aiAction(action, key) {
     $('#s-apiKey').focus();
     return;
   } else if (action === 'test') {
+    await testConnection(key);
+  } else if (action === 'gemini-window') {
+    const r = await api.aiGeminiWindow();
+    if (r && r.error) aiLog(r.error);
+    else aiLog('When you have signed in, press Test on the Gemini card.');
+  } else if (action === 'login' && key === 'gemini') {
     aiBusy.add(key); renderAiCards();
     try {
-      aiLog(`Testing ${card.title}: sending one short question…`);
-      const r = await api.aiTest(card.tool);
-      aiLog(r.message);
-      toast(r.message, 7000);
+      aiLog('Setting up Gemini, then opening Google AI Studio in your browser…');
+      await api.aiGeminiWeb();
+      aiLog('Sign in with your Google account on the page that opened. Press "Create API key", copy it, paste it into "Gemini key" on this card and press Save key. The key is free.');
+      showGeminiKeyBox(true);
+      await api.setSettings({ backend: key });
+    } catch (e) {
+      aiLog(e.message);
     } finally {
       aiBusy.delete(key);
     }
@@ -226,10 +294,8 @@ async function aiAction(action, key) {
       if (key !== 'gemini') {
         await api.setSettings({ backend: key });
         if (r && r.ok) {
-          aiLog(`Signed in. Testing ${card.title}: sending one short question…`);
-          const t = await api.aiTest(card.tool);
-          aiLog(t.message);
-          toast(t.message, 7000);
+          aiLog(`Signed in. Testing ${card.title}…`);
+          await testConnection(key);
         }
       }
       else { aiLog('When you have signed in, press "Check again".'); await api.setSettings({ backend: key }); }
@@ -551,7 +617,7 @@ function finishRun(r) {
   $('#prog-title').textContent = 'Your notes are ready';
   $('#prog-step').textContent = res.title;
   const parts = [];
-  if (res.slides) parts.push(`${res.slides} slides`);
+  if (res.slides) parts.push(plural(res.slides, 'slide'));
   if (res.questions) parts.push(`${res.questions} questions from class`);
   if (res.duration) parts.push(`${fmt(res.duration)} of speech`);
   const who = res.ai_used && res.ai_used.length ? `Written by ${res.ai_used.join(' and ')}.` : 'No AI was used, so these are basic notes.';
@@ -583,9 +649,9 @@ async function loadLibrary() {
   for (const it of items) {
     const card = document.createElement('div');
     card.className = 'note-card';
-    const meta = [new Date(it.created).toLocaleString(), it.slides ? `${it.slides} slides` : '', it.questions ? `${it.questions} questions` : '']
+    const meta = [new Date(it.created).toLocaleString(), it.slides ? plural(it.slides, 'slide') : '', it.questions ? plural(it.questions, 'question') : '']
       .filter(Boolean).join(' · ');
-    card.innerHTML = `<div><h4>${esc(it.title || it.name)}</h4><div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
+    card.innerHTML = `<div class="info"><h4>${esc(it.title || it.name)}</h4><div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
     const actions = card.querySelector('.actions');
     const btn = (label, fn, cls = 'ghost') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; actions.appendChild(b); };
     btn('Download PDF', async () => {
