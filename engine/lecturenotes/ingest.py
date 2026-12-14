@@ -185,7 +185,8 @@ class Ingestor:
                 src = path
         found = slides_mod.extract_slides(src, self.assets, sample_seconds=self.s.slide_sample_seconds,
                                           threshold=self.s.slide_change_threshold,
-                                          start_index=self._slide_index, progress=self.p)
+                                          start_index=self._slide_index, progress=self.p,
+                                          board=self.s.board_capture)
         for sl in found:
             sl.source = path.name
         self._add_slides(found)

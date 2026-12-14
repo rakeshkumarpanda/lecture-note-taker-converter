@@ -116,7 +116,8 @@ def section_prompt(section: Section, total: int, title: str, previous_topics: li
     if section.slides:
         parts.append("SLIDES IN THIS PART")
         for sl in section.slides:
-            head = f"- Slide {sl.index}"
+            is_board = bool(sl.image) and "board_" in sl.image
+            head = f"- {'Board picture' if is_board else 'Slide'} {sl.index}"
             if sl.time is not None:
                 head += f" (shown at {fmt_time(sl.time)})"
             if sl.image:
@@ -131,6 +132,11 @@ def section_prompt(section: Section, total: int, title: str, previous_topics: li
                          "tables and code on the slides must appear in the notes.")
         elif image_mode == "attached":
             parts.append("The slide images are attached in the same order. Use what you see on them.")
+        if any(sl.image and "board_" in sl.image for sl in section.slides):
+            parts.append("A board picture shows what the trainer wrote or drew by hand. Read it carefully and copy "
+                         "it into clean form: diagrams and trees as Mermaid, code as a code block in the right "
+                         "language, formulas in LaTeX, tables as tables. If a part is hard to read, use what the "
+                         "trainer said at that time to fill it in, and say so. Show the board picture too.")
         parts.append("")
 
     if section.qa:

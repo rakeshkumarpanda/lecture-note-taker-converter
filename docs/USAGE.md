@@ -152,7 +152,14 @@ Zoom recording, a video in a browser or a file in your own media player.
    hears the sound.
 4. When the video ends, press **Stop and make notes**.
 
-Your mic is never used in this mode. Tip: playing at 1.25x speed is fine. Faster than 1.5x makes
+Your mic is never used in this mode.
+
+Board lectures: when the trainer writes or draws on a board (real or digital), the app saves the
+board when it is fullest, just before it is wiped or scrolled. It removes the trainer from the
+picture where it can, by combining several moments. The AI then copies the board into clean form:
+diagrams as drawings, code as code and formulas as maths. Claude, ChatGPT and Gemini read board
+pictures well. Free local AI mostly cannot. You can turn this off in Settings with "Catch writing
+on a board". Tip: playing at 1.25x speed is fine. Faster than 1.5x makes
 speech to text less accurate.
 
 ## 5. Make notes from files

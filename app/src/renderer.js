@@ -626,6 +626,7 @@ async function loadSettings() {
   const s = await api.getSettings();
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
+  $('#s-boardCapture').checked = s.boardCapture !== false;
   $('#s-geminiKey').placeholder = s.hasGeminiKey ? 'Saved. Type a new key to replace it.' : 'AIza…';
   $('#s-apiKey').placeholder = s.hasApiKey ? 'Saved. Type a new key to replace, or clear and save to remove.' : 'sk-ant-…';
   const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'auto'}"]`);
@@ -636,6 +637,7 @@ $('#s-save').onclick = async () => {
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) patch[f] = el.value.trim(); }
   if (!patch.notesLanguage) patch.notesLanguage = 'English';
   patch.includeTranscript = $('#s-includeTranscript').checked;
+  patch.boardCapture = $('#s-boardCapture').checked;
   const key = $('#s-apiKey').value;
   if (key) patch.apiKey = key;
   const gkey = $('#s-geminiKey').value;

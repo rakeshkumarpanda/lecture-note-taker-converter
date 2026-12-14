@@ -27,6 +27,7 @@ class Settings:
     anthropic_effort: str = ""                 # empty = default, or low, medium, high, max
     anthropic_api_key: str = ""                # falls back to ANTHROPIC_API_KEY
 
+    board_capture: bool = True                 # also save full boards (handwriting, drawn diagrams)
     whisper_model: str = "auto"                # auto, tiny, base, small, medium, large-v3
     language: str = ""                         # empty = detect
     notes_language: str = "English"            # language the notes are written in

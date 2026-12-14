@@ -48,7 +48,7 @@ def cmd_rebuild(args) -> int:
     s = _settings(args)
     prog = Progress(json_mode=args.json)
     inputs = [str(out / "transcript.json")] if (out / "transcript.json").exists() else []
-    slides = sorted((out / "assets").glob("slide_*.*")) if (out / "assets").exists() else []
+    slides = sorted([*(out / "assets").glob("slide_*.*"), *(out / "assets").glob("board_*.*")]) if (out / "assets").exists() else []
     tmp = out / ".rebuild_inputs"
     tmp.mkdir(exist_ok=True)
     for p in slides:

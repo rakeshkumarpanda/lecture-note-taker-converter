@@ -24,6 +24,7 @@ const DEFAULTS = {
   pythonPath: '',
   micMode: 'auto',              // auto, hotkey, always, off
   includeTranscript: true,
+  boardCapture: true,           // also save full boards (handwriting, drawn diagrams)
   customInstructions: '',
   apiKeyEnc: '',
   geminiKeyEnc: '',
@@ -100,6 +101,7 @@ class Settings {
       language: d.spokenLanguage,
       whisper_model: d.whisperModel,
       include_transcript: d.includeTranscript,
+      board_capture: d.boardCapture !== false,
       custom_instructions: d.customInstructions,
     };
   }
