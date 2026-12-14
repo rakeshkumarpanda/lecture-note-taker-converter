@@ -94,7 +94,7 @@ jobs:
         run: |
           python -m lecturenotes process "https://www.youtube.com/watch?v=jNQXAC9IVRw" -o /tmp/web --backend none --json > /tmp/web.log || true
           tail -n 5 /tmp/web.log
-          if grep -q "not a bot" /tmp/web.log; then
+          if grep -qE "not a bot|not a robot" /tmp/web.log; then
             echo "::warning::YouTube refused this cloud server (bot check). Not a problem with the app."
             exit 0
           fi

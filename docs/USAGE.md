@@ -248,3 +248,17 @@ cd app && npm start
 
 To publish new installers, raise the version in `app/package.json` and push to main. GitHub
 builds the Windows and both Mac installers and publishes them on the Releases page.
+
+## Build the installer on your own computer
+
+You only need this if GitHub cannot build it for you.
+
+1. Install Python 3.12 from https://www.python.org/downloads/ (on Windows, tick "Add python.exe to PATH").
+2. Install Node.js 22 LTS from https://nodejs.org
+3. Download this project (green Code button, Download ZIP) and unzip it.
+4. Windows: double-click `scripts\build-installer.bat`. Mac: double-click `scripts/build-installer.command`
+   (if the Mac blocks it, right-click it and choose Open).
+5. Wait 10 to 20 minutes. The installer appears in the `app/dist` folder.
+
+Each computer builds only its own kind: a Windows PC makes the Windows installer, a Mac makes the
+installer for its own chip.
