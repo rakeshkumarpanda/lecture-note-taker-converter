@@ -12,7 +12,9 @@ and what comes next.
 | Revision needs more than reading | Self-test quiz, flashcards for Anki and Quizlet, formula sheet and glossary |
 | A crash or power cut could lose a recording | Recordings are written to disk every 4 seconds, and every recording can be turned into notes later |
 | Changing a setting meant listening again | Remake notes from the saved transcript and slides |
-| Side talk near the user | Mic is separate from the meeting sound and off by default |
+| Side talk near the user | Mic is kept apart from the meeting sound. Automatic mode keeps only what you say to the meeting |
+| Unmuting twice (meeting and app) | Automatic voice capture: unmute only in the meeting. A floating bar and tray switch give manual control |
+| The user's own answers in class | Notes show "My answer", honest feedback and the full answer |
 | Important moments get lost in long lectures | Bookmark hotkey, and marked moments get extra depth |
 | No AI on the computer | Notes are still made from the transcript, slides and questions |
 | Lectures in other languages | Spoken language detection and notes in any language |
@@ -45,5 +47,7 @@ and what comes next.
 6. **Auto start from the calendar.** Read Google or Outlook calendar events and offer to start
    recording when a class begins.
 7. **Exports.** Word and Notion export, and a phone friendly view of the notes.
-8. **Smarter slide capture.** Crop the slide area out of the meeting window, and read slide text
+8. **Read the meeting's mute state directly** where an app allows it, for example the Zoom and
+   Teams desktop accessibility trees, to make automatic voice capture exact.
+9. **Smarter slide capture.** Crop the slide area out of the meeting window, and read slide text
    with the AI when Tesseract is not installed.

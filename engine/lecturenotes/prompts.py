@@ -81,6 +81,15 @@ SECTION_PARTS = {
 }
 
 
+MY_VOICE = """THE NOTE-TAKER SPOKE IN THIS PART
+Lines from "Me" are the person these notes are for. Give them special care under "Questions from the lecture":
+- When Me asked something, write **I asked:**, **Teacher said:** and **Fuller answer:**.
+- When the teacher (or anyone) asked and Me answered, write **Question:**, **My answer:**,
+  **Was my answer right?** (honest and kind: say what was right, what was missing or wrong, and why)
+  and **Full answer:**.
+- Then add one follow-up practice question on the same point, with a solution."""
+
+
 def _transcript(section: Section) -> str:
     lines = []
     for s in section.segments:
@@ -140,6 +149,10 @@ def section_prompt(section: Section, total: int, title: str, previous_topics: li
     for name, text in section.documents:
         parts.append(f"EXTRA MATERIAL FROM {name}")
         parts.append(text)
+        parts.append("")
+
+    if any(s.speaker == "Me" for s in section.segments):
+        parts.append(MY_VOICE)
         parts.append("")
 
     if section.segments:

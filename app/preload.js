@@ -33,6 +33,10 @@ contextBridge.exposeInMainWorld('api', {
   openUrl: (u) => ipcRenderer.invoke('open:url', u),
   pathOf: (file) => webUtils.getPathForFile(file),
 
+  miniAction: (a) => ipcRenderer.send('mini:action', a),
+  pushState: (st) => ipcRenderer.send('rec:state', st),
+  onRecState: (fn) => ipcRenderer.on('rec:state', (_e, st) => fn(st)),
+
   onEngine: (fn) => ipcRenderer.on('engine:event', (_e, ev) => fn(ev)),
   onHotkey: (fn) => ipcRenderer.on('hotkey', (_e, k) => fn(k)),
 });

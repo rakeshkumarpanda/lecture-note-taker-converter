@@ -35,7 +35,9 @@
         </div>
         <div id="sources" class="sources"></div>
         <div class="options">
-          <label><input type="radio" name="mic" value="hotkey" checked> Mic only when I switch it on with the hotkey</label>
+          <label><input type="radio" name="mic" value="auto" checked> <strong>Automatic</strong>: keep what I say to the meeting
+            when I unmute to ask or answer, drop side talk (recommended)</label>
+          <label><input type="radio" name="mic" value="hotkey"> Only when I switch my voice on in this app</label>
           <label><input type="radio" name="mic" value="always"> Always include my mic</label>
           <label><input type="radio" name="mic" value="off"> Never use my mic</label>
         </div>
@@ -54,8 +56,16 @@
           <div><span>Meeting sound</span><div class="meter"><div id="meter-meeting"></div></div></div>
           <div><span>Your mic</span><div class="meter"><div id="meter-mic"></div></div></div>
         </div>
+        <div id="voice-box" class="voice-box">
+          <label class="big-switch">
+            <input id="mic-switch" type="checkbox" role="switch" aria-describedby="voice-help">
+            <span class="slider"></span>
+            <span><strong id="voice-state">Capture my voice: OFF</strong>
+              <span id="voice-help" class="muted small"><span id="voice-mode-help">Switch on before you ask or answer, and off after.</span>
+                Also <kbd class="hk-mic"></kbd> or the floating bar at the top of your screen.</span></span>
+          </label>
+        </div>
         <div class="live-actions">
-          <button id="mic-toggle" class="ghost">Mic is off <kbd class="hk-mic"></kbd></button>
           <button id="bookmark" class="ghost">Mark this moment <kbd class="hk-bm"></kbd></button>
         </div>
         <label class="field">Quick note for this moment (optional)

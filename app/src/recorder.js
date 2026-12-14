@@ -90,14 +90,17 @@
         const src = this.ctx.createMediaStreamSource(micStream);
         this.micGain = this.ctx.createGain();
         this.micOn = micMode === 'always';
-        this.micGain.gain.value = this.micOn ? 1 : 0;
+        // Automatic mode records the mic all the time. The engine later keeps only
+        // what you said to the meeting (see engine/lecturenotes/voice.py).
+        this.auto = micMode === 'auto';
+        this.micGain.gain.value = this.micOn || this.auto ? 1 : 0;
         const dest = this.ctx.createMediaStreamDestination();
         src.connect(this.micGain).connect(dest);
         this._record('mic', dest.stream, ['audio/webm;codecs=opus', 'audio/webm'], { audioBitsPerSecond: 48000 });
         micAn = this.ctx.createAnalyser();
         micAn.fftSize = 512;
         this.micGain.connect(micAn);
-        this.micUsed = this.micOn;
+        this.micUsed = this.micOn || this.auto;
       }
 
       // Stop cleanly if the user ends screen sharing from the system bar.
@@ -123,7 +126,7 @@
       if (!this.micGain) return false;
       this.micOn = on;
       if (on) this.micUsed = true;
-      this.micGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
+      this.micGain.gain.setTargetAtTime(on || this.auto ? 1 : 0, this.ctx.currentTime, 0.03);
       return true;
     }
 

@@ -38,6 +38,10 @@ if (cliIndex > 0) {
     }
   });
 } else {
+  if (process.argv.includes('--smoke-test')) {
+    // A fake mic, so the voice switch can be tested on machines without one.
+    app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  }
   startApp();
 }
 
@@ -78,20 +82,54 @@ function unregisterHotkeys() {
   globalShortcut.unregister(HOTKEYS.bookmark);
 }
 
+let micOnState = false;
+let miniBar = null;
+
 function setTrayRecording(on) {
   if (!tray) return;
-  tray.setToolTip(on ? 'Lecture Notes: recording' : 'Lecture Notes');
+  tray.setToolTip(on ? `Lecture Notes: recording${micOnState ? ', your voice is captured' : ''}` : 'Lecture Notes');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: on ? 'Recording…' : 'Not recording', enabled: false },
     { label: 'Show window', click: () => { if (win) { win.show(); win.focus(); } } },
     ...(on ? [
+      { label: 'Capture my voice (Ctrl/Cmd+Shift+M)', type: 'checkbox', checked: micOnState, click: () => send('hotkey', 'mic') },
       { label: 'Mark this moment (Ctrl/Cmd+Shift+B)', click: () => send('hotkey', 'bookmark') },
-      { label: 'Mic on or off (Ctrl/Cmd+Shift+M)', click: () => send('hotkey', 'mic') },
       { label: 'Stop and make notes', click: () => send('hotkey', 'stop') },
     ] : []),
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() },
   ]));
+}
+
+// A small bar that floats above the meeting window, so the voice switch is
+// always one click away without leaving the call.
+function openMiniBar() {
+  if (miniBar && !miniBar.isDestroyed()) return;
+  const { screen } = require('electron');
+  const area = screen.getPrimaryDisplay().workArea;
+  const width = 430;
+  const height = 64;
+  miniBar = new BrowserWindow({
+    width, height,
+    x: Math.round(area.x + (area.width - width) / 2),
+    y: area.y + 12,
+    frame: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
+    alwaysOnTop: true, skipTaskbar: true, transparent: false, hasShadow: true, focusable: true,
+    backgroundColor: '#202124',
+    title: 'Lecture Notes recording bar',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
+  });
+  miniBar.setAlwaysOnTop(true, 'screen-saver');
+  miniBar.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  // Keep the bar itself out of the screen recording, so it never covers a slide.
+  miniBar.setContentProtection(true);
+  miniBar.loadFile(path.join(__dirname, 'src', 'mini.html'));
+  miniBar.on('closed', () => { miniBar = null; });
+}
+
+function closeMiniBar() {
+  if (miniBar && !miniBar.isDestroyed()) miniBar.close();
+  miniBar = null;
 }
 
 async function makeNotes(inputs, title) {
@@ -197,11 +235,30 @@ function runSmokeTest() {
       await wait(1500);
       await shot('1-record');
       await js("document.querySelector('#consent').click(); document.querySelector('#rec-title').value = 'Smoke test';");
+      const mode = process.env.LNC_SMOKE_MIC || 'hotkey';
+      await js(`document.querySelector('input[name=mic][value=${mode}]').click()`);
       await js("document.querySelector('#rec-start').click()");
       for (let i = 0; i < 40 && (await js("document.querySelector('#rec-live').classList.contains('hidden')")); i++) await wait(250);
       if (await js("document.querySelector('#rec-live').classList.contains('hidden')")) throw new Error('recording did not start');
-      await wait(2500);
+      await wait(1500);
+      // Voice switch: on in the main window, then off from the floating bar.
+      await js("document.querySelector('#mic-switch').click()");
+      await wait(800);
+      const micOn = await js("document.querySelector('#voice-state').textContent");
+      const barState = miniBar ? await miniBar.webContents.executeJavaScript("document.getElementById('mic-label').textContent", true) : 'no bar';
+      if (miniBar && process.env.LNC_SCREENSHOTS) {
+        fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, '2b-minibar.png'), (await miniBar.webContents.capturePage()).toPNG());
+      }
       await shot('2-recording');
+      if (miniBar) await miniBar.webContents.executeJavaScript("document.getElementById('mic').click()", true);
+      await wait(800);
+      const micOff = await js("document.querySelector('#voice-state').textContent");
+      console.log(`SMOKE voice: main="${micOn}" bar="${barState}" after bar click="${micOff}"`);
+      const offText = mode === 'auto' ? 'My voice: Automatic' : 'Capture my voice: OFF';
+      if (micOn !== 'Capture my voice: ON' || barState !== 'My voice: ON' || micOff !== offText) {
+        throw new Error('voice switch did not work');
+      }
+      await wait(1000);
       await wait(2500);
       await js("document.querySelector('#bookmark').click()");
       await wait(2000);
@@ -226,7 +283,12 @@ function runSmokeTest() {
       const recs = await js("document.querySelectorAll('#recordings .note-card').length");
       const answer = await js(`api.ask(${JSON.stringify(lib[0] ? lib[0].folder : '')}, 'What is the main idea?')`);
       console.log(`SMOKE library=${cards} recordings=${recs} ask=${answer && answer.type}`);
-      ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer';
+      const rdir = store.recordings()[0];
+      const sess = rdir ? JSON.parse(fs.readFileSync(path.join(rdir.folder, 'session.json'), 'utf8')) : {};
+      console.log(`SMOKE voiceSpans=${JSON.stringify(sess.voiceSpans)} files=${Object.keys(sess.files || {})}`);
+      ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer'
+        && Array.isArray(sess.voiceSpans) && sess.voiceSpans.length === 1 && sess.voiceSpans[0].end > sess.voiceSpans[0].start
+        && Boolean(sess.files && sess.files.mic);
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -273,17 +335,32 @@ ipcMain.handle('rec:start', (_e, { title, kinds }) => {
   const dir = store.startRecording(title, kinds);
   registerHotkeys();
   blockerId = powerSaveBlocker.start('prevent-app-suspension');
+  micOnState = false;
   setTrayRecording(true);
+  if (!process.env.LNC_NO_MINIBAR) openMiniBar();
   return { dir };
 });
 ipcMain.handle('rec:chunk', (_e, kind, buf) => store.writeChunk(kind, buf));
 ipcMain.handle('rec:stop', async (_e, info) => {
   unregisterHotkeys();
   if (blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
+  closeMiniBar();
   setTrayRecording(false);
   return store.stopRecording(info || {});
 });
-ipcMain.handle('rec:abort', () => { unregisterHotkeys(); store.abortRecording(); setTrayRecording(false); return true; });
+ipcMain.handle('rec:abort', () => { unregisterHotkeys(); store.abortRecording(); closeMiniBar(); setTrayRecording(false); return true; });
+// The mini bar asks the main window to act (the recorder lives there).
+ipcMain.on('mini:action', (_e, action) => {
+  if (['mic', 'bookmark', 'stop', 'mic-on', 'mic-off'].includes(action)) send('hotkey', action);
+  if (action === 'show' && win) { win.show(); win.focus(); }
+});
+// The main window reports recording state; the mini bar and tray follow it.
+ipcMain.on('rec:state', (_e, st) => {
+  const changed = Boolean(st.micOn) !== micOnState;
+  micOnState = Boolean(st.micOn);
+  if (miniBar && !miniBar.isDestroyed()) miniBar.webContents.send('rec:state', st);
+  if (changed && store && store.rec) setTrayRecording(true);
+});
 
 ipcMain.handle('notes:make', async (_e, { inputs, title }) => {
   try {

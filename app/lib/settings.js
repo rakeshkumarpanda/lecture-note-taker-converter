@@ -14,7 +14,7 @@ const DEFAULTS = {
   whisperModel: 'auto',
   outputDir: path.join(os.homedir(), 'Documents', 'LectureNotes'),
   pythonPath: '',
-  micMode: 'hotkey',            // hotkey, always, off
+  micMode: 'auto',              // auto, hotkey, always, off
   includeTranscript: true,
   customInstructions: '',
   apiKeyEnc: '',

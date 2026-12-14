@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Recording bar</title>
+  <link rel="stylesheet" href="mini.css">
+</head>
+<body>
+  <div class="bar">
+    <span class="dot" title="Recording"></span>
+    <span id="t" class="time">00:00</span>
+    <label class="switch" title="Capture my voice (Ctrl/Cmd+Shift+M)">
+      <input id="mic" type="checkbox" role="switch" aria-label="Capture my voice">
+      <span class="slider"></span>
+      <span id="mic-label" class="label">My voice: OFF</span>
+    </label>
+    <span class="meter" aria-hidden="true"><span id="lvl"></span></span>
+    <button id="mark" title="Mark this moment (Ctrl/Cmd+Shift+B)">Mark</button>
+    <button id="stop" class="stop" title="Stop and make notes">Stop</button>
+    <button id="show" class="ghost" title="Open the app window">&#9634;</button>
+  </div>
+  <script src="mini.js"></script>
+</body>
+</html>

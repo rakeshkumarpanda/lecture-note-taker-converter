@@ -17,7 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import media, ocr, slides as slides_mod, transcribe as tr
+from . import media, ocr, slides as slides_mod, transcribe as tr, voice
 from .config import Settings
 from .model import Bookmark, Material, Segment, Slide
 from .progress import Progress
@@ -149,12 +149,24 @@ class Ingestor:
         mic = folder / files.get("mic", "mic.webm")
         screen = folder / files.get("screen", "screen.webm")
         segs: list[Segment] = []
+        meeting_segs: list[Segment] = []
         if meeting.exists():
             self.p.step("Turning meeting speech into text", 15)
-            segs.extend(self._safe_speech(meeting, "Meeting"))
+            meeting_segs = self._safe_speech(meeting, "Meeting")
+            segs.extend(meeting_segs)
         if mic.exists():
-            self.p.step("Turning your own questions into text", 30)
-            segs.extend(self._safe_speech(mic, "Me"))
+            self.p.step("Turning your own questions and answers into text", 30)
+            mine = self._safe_speech(mic, "Me")
+            spans = [(float(sp.get("start", 0)), float(sp.get("end") or 1e9)) for sp in info.get("voiceSpans", [])]
+            if info.get("micMode") == "auto":
+                # Keep what you said to the meeting, drop side talk (see voice.py).
+                mine, log = voice.filter_my_speech(mine, meeting_segs, spans)
+                for line in log:
+                    self.p.info("Your voice: " + line)
+            elif spans:
+                # Keep only what you said while the voice switch was on (2 s grace on each side).
+                mine = [s for s in mine if any(s.end >= a - 2 and s.start <= b + 2 for a, b in spans)]
+            segs.extend(mine)
         segs.sort(key=lambda s: s.start)
         self.m.segments.extend(segs)
         if screen.exists():

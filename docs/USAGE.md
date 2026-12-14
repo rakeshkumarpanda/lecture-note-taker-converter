@@ -78,18 +78,52 @@ quit and start the app again.
 3. Type a name, for example "Data Structures week 5".
 4. Choose what to record. **Whole screen** is the safest choice, because slides are caught even
    if the meeting window moves.
-5. Choose how your mic is used:
-   - **Mic only when I switch it on with the hotkey** (default): press **Ctrl+Shift+M**
-     (Mac: **Cmd+Shift+M**) before you ask the teacher a question, and again after.
+5. Choose how your own voice is captured:
+   - **Automatic** (default, recommended): just unmute in your meeting as usual when you ask or
+     answer. You do not need to touch the app. The app keeps what you say to the meeting and drops
+     side talk. See "How automatic voice capture works" below.
+   - **Only when I switch my voice on in this app**: turn on the **Capture my voice** switch
+     before you speak and off after.
    - **Always include my mic**, or **Never use my mic**.
 6. Tick the box that confirms everyone knows the call is recorded.
 7. Press **Start recording**. You can minimise the window. Recording continues in the background.
-8. Press **Ctrl+Shift+B** (Mac: **Cmd+Shift+B**) at any moment that matters, for example an exam
-   hint. These moments get extra depth in the notes.
-9. When the call ends, press **Stop and make notes**.
-10. Wait while the app turns speech into text, finds slides and writes the notes. A one hour
+8. A small bar floats at the top of your screen while you record. It shows the time, a
+   **My voice** switch, **Mark** and **Stop**. It stays above Zoom, Teams and Meet, and it is
+   left out of the screen recording so it never covers a slide.
+   - Flip **My voice** on to keep everything you say for a while, in any mode.
+   - The same switch is in the app window, in the tray menu, and on **Ctrl+Shift+M**
+     (Mac: **Cmd+Shift+M**).
+9. Press **Mark** or **Ctrl+Shift+B** (Mac: **Cmd+Shift+B**) at any moment that matters, for
+   example an exam hint. These moments get extra depth in the notes.
+10. When the call ends, press **Stop and make notes**.
+11. Wait while the app turns speech into text, finds slides and writes the notes. A one hour
     lecture usually takes 10 to 30 minutes, depending on your computer and the AI.
-11. Press **Download PDF**.
+12. Press **Download PDF**.
+
+In the notes, your questions appear as **I asked / Teacher said / Fuller answer**. When you
+answered a question, the notes show **My answer**, **Was my answer right?** with honest, kind
+feedback, the **Full answer**, and one follow-up practice question.
+
+### How automatic voice capture works
+
+Zoom, Teams and Meet do not let other apps read their mute button, so the app cannot see the
+moment you unmute. Instead it records your mic separately and, after the call, looks at what
+happened around each thing you said:
+
+- When you unmute to ask or answer, the others go quiet and listen. So the meeting sound is
+  mostly silent while you talk.
+- The conversation continues around you: the teacher asked just before, you asked a question, or
+  someone replied right after you.
+
+Speech that meets these tests is kept. Speech that happened while the teacher kept talking, or
+that nobody in the meeting reacted to, is treated as side talk and dropped. The progress list
+shows each decision, for example "kept 31s: asked a question".
+
+It can get it wrong in two cases. If you ask something and nobody replies, it may be dropped. If
+you chat with someone in the room during a long pause and the teacher speaks right after, it may
+be kept. Use the **My voice** switch when you want to be sure.
+
+Your mic recording stays on your computer in the recording folder.
 
 You can also press **Open notes** to read them in your browser, where solutions can be folded,
 and **Download flashcards** to import them into Anki or Quizlet.

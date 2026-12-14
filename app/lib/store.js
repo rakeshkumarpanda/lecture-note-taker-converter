@@ -50,7 +50,7 @@ class Store {
     return true;
   }
 
-  async stopRecording({ bookmarks = [], micUsed = false, notes = '' } = {}) {
+  async stopRecording({ bookmarks = [], micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey' } = {}) {
     const r = this.rec;
     if (!r) throw new Error('No recording is running.');
     await Promise.all(Object.values(r.streams).map((s) => new Promise((res) => s.end(res))));
@@ -70,6 +70,8 @@ class Store {
       duration: (Date.now() - r.started) / 1000,
       files,
       bookmarks,
+      voiceSpans,
+      micMode,
       userNotes: notes,
     };
     fs.writeFileSync(path.join(r.dir, 'session.json'), JSON.stringify(session, null, 2));

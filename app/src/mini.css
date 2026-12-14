@@ -1,0 +1,23 @@
+html, body { margin: 0; height: 100%; background: #202124; color: #fff; overflow: hidden;
+  font: 13px/1 "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; user-select: none; }
+.bar { height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 12px; -webkit-app-region: drag; }
+.bar button, .bar label { -webkit-app-region: no-drag; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #ea4335; animation: p 1.2s infinite; flex: none; }
+@keyframes p { 50% { opacity: .3; } }
+.time { font-variant-numeric: tabular-nums; color: #bdc1c6; width: 52px; }
+.switch { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.slider { width: 38px; height: 22px; border-radius: 11px; background: #5f6368; position: relative; transition: background .15s; flex: none; }
+.slider::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left .15s; }
+.switch input:checked + .slider { background: #34a853; }
+.switch input:checked + .slider::after { left: 19px; }
+.switch input:focus-visible + .slider { outline: 2px solid #8ab4f8; outline-offset: 2px; }
+.label { font-weight: 600; width: 96px; }
+.on .label { color: #81c995; }
+.meter { width: 40px; height: 6px; background: #3c4043; border-radius: 3px; overflow: hidden; }
+.meter span { display: block; height: 100%; width: 0; background: #81c995; }
+button { font: inherit; border: 0; border-radius: 6px; padding: 7px 10px; cursor: pointer; background: #3c4043; color: #fff; }
+button:hover { background: #5f6368; }
+.stop { background: #d93025; }
+.stop:hover { background: #ea4335; }
+.ghost { background: none; color: #bdc1c6; padding: 7px 6px; }

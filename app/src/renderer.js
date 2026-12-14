@@ -8,6 +8,7 @@ const state = {
   recorder: null,
   bookmarks: [],
   timer: null,
+  voiceSpans: [],
   files: [],
   busy: false,
   lastResult: null,
@@ -122,16 +123,42 @@ $('#consent').addEventListener('change', updateStart);
 $('#refresh-sources').onclick = loadSources;
 
 function setMicButton() {
-  const on = state.recorder && state.recorder.micOn;
-  const b = $('#mic-toggle');
-  b.classList.toggle('on', Boolean(on));
-  b.firstChild.textContent = on ? 'Mic is ON ' : 'Mic is off ';
+  const rec = state.recorder;
+  const on = Boolean(rec && rec.micOn);
+  $('#mic-switch').checked = on;
+  $('#voice-box').classList.toggle('on', on);
+  $('#voice-state').textContent = rec && !rec.hasMic ? 'No mic found'
+    : rec && rec.auto && !on ? 'My voice: Automatic' : `Capture my voice: ${on ? 'ON' : 'OFF'}`;
+  $('#voice-mode-help').textContent = rec && rec.auto
+    ? 'Just unmute in your meeting as usual. What you say to the meeting is kept and side talk is dropped. Switch on to keep everything you say for a while.'
+    : 'Switch on before you ask or answer, and off after.';
+  pushState();
+}
+
+function setMic(on) {
+  const rec = state.recorder;
+  if (!rec || !rec.setMic(on)) return;
+  // Keep a log of when the voice switch was on, saved with the recording.
+  const t = rec.elapsed();
+  if (on) state.voiceSpans.push({ start: t, end: null });
+  else if (state.voiceSpans.length && state.voiceSpans.at(-1).end === null) state.voiceSpans.at(-1).end = t;
+  setMicButton();
+}
+
+let lastMicLevel = 0;
+function pushState() {
+  const rec = state.recorder;
+  api.pushState(rec
+    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), elapsed: rec.elapsed(), micLevel: lastMicLevel }
+    : { recording: false, micOn: false, hasMic: false, elapsed: 0, micLevel: 0 });
 }
 
 async function startRecording() {
-  const micMode = (document.querySelector('input[name=mic]:checked') || {}).value || 'hotkey';
+  const micMode = (document.querySelector('input[name=mic]:checked') || {}).value || 'auto';
+  state.micMode = micMode;
   const rec = new LectureRecorder({
     onLevel: (m, mic) => {
+      lastMicLevel = mic;
       $('#meter-meeting').style.width = `${Math.round(m * 100)}%`;
       $('#meter-mic').style.width = `${Math.round(mic * 100)}%`;
     },
@@ -140,13 +167,15 @@ async function startRecording() {
   try {
     const r = await rec.start({ title: $('#rec-title').value.trim(), sourceId: state.sourceId, micMode });
     state.recorder = rec;
+    rec.hasMic = r.hasMic;
     state.bookmarks = [];
+    state.voiceSpans = rec.micOn ? [{ start: 0, end: null }] : [];
     $('#bookmark-list').innerHTML = '';
     $('#rec-setup').classList.add('hidden');
     $('#rec-live').classList.remove('hidden');
+    $('#mic-switch').disabled = !r.hasMic;
     setMicButton();
-    $('#mic-toggle').disabled = !r.hasMic;
-    state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); }, 500);
+    state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); pushState(); }, 400);
     if (!r.hasMeetingAudio) {
       toast('Computer sound could not be recorded on this system. Only the screen and your mic are recorded.', 7000);
     }
@@ -166,8 +195,11 @@ async function stopRecording(makeNotes) {
   if (!rec) return;
   state.recorder = null;
   clearInterval(state.timer);
+  const end = rec.elapsed();
+  for (const sp of state.voiceSpans) if (sp.end === null) sp.end = end;
   await rec.stop();
-  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed) });
+  pushState();
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode });
   $('#rec-live').classList.add('hidden');
   $('#rec-setup').classList.remove('hidden');
   if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
@@ -191,10 +223,12 @@ $('#rec-start').onclick = startRecording;
 $('#rec-stop').onclick = () => stopRecording(true);
 $('#rec-stop-only').onclick = () => stopRecording(false);
 $('#bookmark').onclick = addBookmark;
-$('#mic-toggle').onclick = () => { if (state.recorder) { state.recorder.setMic(!state.recorder.micOn); setMicButton(); } };
+$('#mic-switch').addEventListener('change', (e) => setMic(e.target.checked));
 api.onHotkey((k) => {
   if (!state.recorder) return;
-  if (k === 'mic') { state.recorder.setMic(!state.recorder.micOn); setMicButton(); toast(state.recorder.micOn ? 'Mic on' : 'Mic off', 1500); }
+  if (k === 'mic') { setMic(!state.recorder.micOn); toast(state.recorder.micOn ? 'Your voice is being captured' : 'Your voice is off', 1500); }
+  if (k === 'mic-on') setMic(true);
+  if (k === 'mic-off') setMic(false);
   if (k === 'bookmark') addBookmark();
   if (k === 'stop') stopRecording(true);
 });
@@ -401,7 +435,7 @@ async function loadSettings() {
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
   $('#s-apiKey').placeholder = s.hasApiKey ? 'Saved. Type a new key to replace, or clear and save to remove.' : 'sk-ant-…';
-  const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'hotkey'}"]`);
+  const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'auto'}"]`);
   if (micRadio) micRadio.checked = true;
 }
 $('#s-save').onclick = async () => {

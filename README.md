@@ -4,8 +4,9 @@ Record any class or meeting, or drop in any lecture file, and get deep study not
 The notes are written in plain, simple English.
 
 It works with Teams, Zoom, Google Meet, Webex and any other app, because it records your screen
-and your computer's sound. Nothing joins your call as a bot. Your own mic stays off unless you
-switch it on with a hotkey, so side talk near you does not end up in the notes.
+and your computer's sound. Nothing joins your call as a bot. Your own voice is kept apart from the meeting: in automatic mode
+you just unmute in the meeting to ask or answer, and side talk near you is dropped. A floating
+switch lets you control it by hand too.
 
 ## What the notes contain
 

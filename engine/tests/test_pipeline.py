@@ -80,7 +80,8 @@ def test_recording_folder_with_mic_and_bookmarks(tmp_path, fake_whisper):
     (rec / "session.json").write_text(json.dumps({
         "title": "Networks week 3",
         "files": {"meeting": "meeting.webm", "mic": "mic.webm", "screen": "screen.webm"},
-        "bookmarks": [{"time": 10, "label": "Exam hint"}]}))
+        "bookmarks": [{"time": 10, "label": "Exam hint"}],
+        "voiceSpans": [{"start": 28, "end": 35}]}))
     out = tmp_path / "out"
     mock = llm.MockBackend()
     meta = run([str(rec)], out, Settings(), Silent(), backend_override=mock)
@@ -90,6 +91,23 @@ def test_recording_folder_with_mic_and_bookmarks(tmp_path, fake_whisper):
     assert "Me:** Can you repeat the formula" in md
     assert meta["slides"] == 2
     assert "MOMENTS THE USER MARKED" in mock.calls[0].prompt
+    assert "THE NOTE-TAKER SPOKE IN THIS PART" in mock.calls[0].prompt
+    assert "**My answer:**" in mock.calls[0].prompt
+
+
+def test_voice_switch_keeps_only_switched_on_speech(tmp_path, fake_whisper):
+    import subprocess
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    for name in ("meeting.webm", "mic.webm"):
+        subprocess.run([FFMPEG, "-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=300:duration=5",
+                        "-c:a", "libopus", str(rec / name)], check=True)
+    # The fake mic speech is at 30-33 s, but the switch was only on at 100-110 s.
+    (rec / "session.json").write_text(json.dumps({"title": "x", "files": {"meeting": "meeting.webm", "mic": "mic.webm"},
+                                                  "voiceSpans": [{"start": 100, "end": 110}]}))
+    out = tmp_path / "out"
+    run([str(rec)], out, Settings(backend="none"), Silent())
+    assert "Can you repeat the formula" not in (out / "notes.md").read_text()
 
 
 def test_no_ai_still_makes_notes(tmp_path):
