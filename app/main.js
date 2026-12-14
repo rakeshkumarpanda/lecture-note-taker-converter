@@ -242,6 +242,7 @@ function startApp() {
     store = new Store(() => settings.data.outputDir);
     tools = new Tools({ dir: path.join(app.getPath('userData'), 'tools'), shell });
     refreshProxy();
+    tools.onEvent = (ev) => send('ai:event', ev);
     engine = new Engine({ app, settings, vendorDir: vendorDir(), extraEnv: () => tools.engineEnv() });
 
     // Screen and computer sound for getDisplayMedia. 'loopback' records what the
@@ -505,6 +506,7 @@ async function refreshProxy() {
     }
   } catch (_) { /* keep what we had */ }
 }
+ipcMain.handle('ai:loginCode', (_e, name, code) => tools.sendCode(name, code));
 ipcMain.handle('ai:login', async (_e, name) => {
   try {
     const ok = await tools.login(name, (line) => send('ai:log', { name, line }));

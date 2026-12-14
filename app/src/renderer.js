@@ -203,6 +203,37 @@ function connHtml(key) {
   return `<div class="conn ${c.state}" title="${esc(c.message || '')}"><span class="dot"></span><span>${label}</span></div>`;
 }
 
+// Sign-in helpers: a box for the code from the web page, and Cancel.
+const codeOpen = new Set();
+api.onAiEvent((ev) => {
+  const card = AI_CARDS.find((c) => c.tool === ev.name);
+  if (!card) return;
+  if (ev.type === 'need-code') {
+    codeOpen.add(card.key);
+    aiLog(`If the ${card.title} page shows a code, copy it and paste it into the box on the ${card.title} card.`);
+  }
+  if (ev.type === 'login-done') codeOpen.delete(card.key);
+  renderAiCards();
+});
+document.addEventListener('click', async (e) => {
+  const send = e.target.closest('.login-code-send');
+  if (send) {
+    const box = send.closest('.login-code');
+    const code = box.querySelector('input').value.trim();
+    if (!code) { toast('Paste the code first.', 4000); return; }
+    const ok = await api.aiLoginCode(box.dataset.tool, code);
+    aiLog(ok ? 'Code sent. Finishing sign in…' : 'The sign in had already stopped. Press Sign in again.');
+    codeOpen.delete(box.dataset.key);
+    renderAiCards();
+    return;
+  }
+  const cancel = e.target.closest('.login-cancel');
+  if (cancel) {
+    await api.aiCancel(cancel.dataset.tool);
+    aiLog('Sign in cancelled.');
+  }
+});
+
 function plural(n, word) { return `${n} ${word}${n === 1 ? '' : 's'}`; }
 
 async function renderAiCards() {
@@ -222,8 +253,9 @@ async function renderAiCards() {
     if (byTool[c.tool]) {
       if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : 'Connect'}</button>`;
       else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for sign in…' : 'Sign in'}</button>`;
+      if (busy && c.key !== 'gemini') buttons += `<button class="ghost login-cancel" data-tool="${c.tool}">Cancel</button>`;
       else buttons += `<button class="link" data-ai="login" data-key="${c.key}">Switch account</button>`;
-      if (installed) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${busy || (conn[c.key] && conn[c.key].state === 'checking') ? 'disabled' : ''}>Test connection</button>`;
+      if (installed && !busy) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${conn[c.key] && conn[c.key].state === 'checking' ? 'disabled' : ''}>Test connection</button>`;
     } else if (c.key === 'ollama' && !st.ready) {
       buttons += `<button class="primary" data-ai="install" data-key="ollama" ${busy ? 'disabled' : ''}>${busy ? 'Downloading…' : 'Set up free AI'}</button>`;
     } else if (c.key === 'anthropic-api') {
@@ -237,6 +269,10 @@ async function renderAiCards() {
       ${st.ready ? '' : `<div class="small">${esc(st.detail)}</div>`}
       ${byTool[c.tool] && installed ? connHtml(c.key) : ''}
       ${pickerHtml(c, settings, models, prefix)}
+      ${codeOpen.has(c.key) ? `<div class="login-code" data-tool="${c.tool}" data-key="${c.key}">
+        <label class="small">After you press Authorize, the ${esc(c.title)} page shows a code. Copy it and paste it here.
+        <input type="text" placeholder="Paste the code" autocomplete="off" spellcheck="false"></label>
+        <button class="primary login-code-send">Finish sign in</button></div>` : ''}
       ${c.key === 'gemini' && (geminiKeyOpen || (installed && !st.ready)) ? `<div class="gemini-key"><label class="small">Gemini key
         <input type="password" placeholder="Paste the key from Google AI Studio" autocomplete="off"></label>
         <button class="ghost gemini-key-save">Save key</button></div>` : ''}

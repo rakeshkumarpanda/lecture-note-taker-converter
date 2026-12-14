@@ -144,3 +144,7 @@ pre.doctor { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; 
 .conn.bad { color: #c5221f; } .conn.bad .dot { background: #d93025; box-shadow: 0 0 0 3px #fce8e6; }
 .conn.checking .dot { background: #f9ab00; animation: conn-pulse 1s infinite alternate; }
 @keyframes conn-pulse { from { opacity: .35; } to { opacity: 1; } }
+.login-code { display: flex; flex-direction: column; gap: .4rem; padding: .6rem; border-radius: 8px; background: #f4f8ff; border: 1px solid #d2e3fc; }
+.login-code label { display: flex; flex-direction: column; gap: .3rem; color: var(--text, #202124); }
+.login-code input { font-size: .85rem; padding: .35rem .45rem; }
+.login-code button { align-self: flex-start; }

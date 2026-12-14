@@ -152,6 +152,8 @@ class Engine {
     // Video sites such as YouTube need a JavaScript engine. The app's own built-in
     // Node.js is lent to the engine for that, so nothing else has to be installed.
     const extra = { LNC_NODE: process.execPath, ELECTRON_RUN_AS_NODE: '1', ...this.extraEnv() };
+    // Also as a variable, so "Check setup" finds the app's own copy too.
+    if (ff) extra.FFMPEG_PATH = ff;
     const key = this.settings.apiKey();
     if (key) extra.ANTHROPIC_API_KEY = key;
     const gkey = this.settings.secret('geminiKeyEnc');

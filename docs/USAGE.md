@@ -40,7 +40,9 @@ time in **Settings**.
 | Claude API key | A key from console.anthropic.com | **Enter key** |
 
 Pressing **Connect** downloads that AI's helper into the app (a minute or two), then opens your
-browser. Sign in with the account you already pay for and come back to the app. The app then sends
+browser. If the Claude page shows an **Authentication code** after you press Authorize, press
+**Copy code**, paste it into the box that appears on the Claude card, and press **Finish sign in**.
+A sign-in that is not finished in 5 minutes stops by itself, and **Cancel** stops it at once. Sign in with the account you already pay for and come back to the app. The app then sends
 one short test question. The card turns green and says **Ready**.
 
 The app keeps its own sign-in, apart from any Claude Code, Codex or Gemini you set up yourself, so

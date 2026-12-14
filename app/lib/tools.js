@@ -8,6 +8,8 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 
+const LOGIN_LIMIT_MS = 5 * 60 * 1000;
+
 const TOOLS = {
   claude: {
     pkg: '@anthropic-ai/claude-code',
@@ -50,6 +52,7 @@ class Tools {
     this.shell = shell;
     this.busy = new Map();
     this.proxy = {}; // set by main.js from the computer's own proxy setting
+    this.onEvent = () => {}; // set by main.js to pass sign-in events to the window
   }
 
   // Folder where the app keeps a tool's own sign-in, or null if the tool has none.
@@ -219,10 +222,17 @@ class Tools {
         shell: process.platform === 'win32' && /\.cmd$/i.test(loc.cmd[0]),
       });
       this.busy.set(name, child);
+      let codeAsked = false;
       const opened = new Set();
       const feed = (d) => {
         for (const line of d.toString().split(/\r?\n/).filter(Boolean)) {
-          if (/https:\/\/|code|success|logged|signed|error|fail/i.test(line)) onLine(line);
+          // Claude shows a code on its web page when it cannot hand the sign-in back
+          // by itself. The app then shows a box to paste it in.
+          if (/paste.*code|enter.*code|code here/i.test(line)) {
+            if (!codeAsked) { codeAsked = true; this.onEvent({ type: 'need-code', name }); }
+            continue;
+          }
+          if (/https:\/\/|success|logged|signed|error|fail/i.test(line)) onLine(line);
           const m = line.match(/https:\/\/\S+/);
           if (m && !opened.has(m[0])) {
             opened.add(m[0]);
@@ -234,10 +244,15 @@ class Tools {
       child.stdout.on('data', feed);
       child.stderr.on('data', feed);
       child.on('error', (e) => reject(new Error(friendly(e, t.label))));
-      const timer = setTimeout(() => child.kill(), 10 * 60 * 1000);
+      // A sign-in that is not finished in 5 minutes is stopped, so it never blocks the app.
+      let timedOut = false;
+      const timer = setTimeout(() => { timedOut = true; child.kill(); }, LOGIN_LIMIT_MS);
       child.on('close', (code) => {
         clearTimeout(timer);
         this.busy.delete(name);
+        this.onEvent({ type: 'login-done', name });
+        if (timedOut) return reject(new Error(`Sign in to ${t.label} was not finished within 5 minutes, so it was stopped. Press Sign in to try again.`));
+        if (child.cancelled) return reject(new Error('Sign in was cancelled.'));
         resolve(code === 0);
       });
     });
@@ -287,9 +302,18 @@ class Tools {
     });
   }
 
+  // The code the user copied from the sign-in web page.
+  sendCode(name, code) {
+    const c = this.busy.get(name);
+    if (!c || !c.stdin || c.stdin.destroyed) return false;
+    c.stdin.write(String(code).trim() + '\n');
+    return true;
+  }
+
   cancel(name) {
     const c = this.busy.get(name);
-    if (c) c.kill();
+    if (c) { c.cancelled = true; c.kill(); }
+    return Boolean(c);
   }
 }
 
