@@ -143,6 +143,9 @@ jobs:
       - name: Check the packed engine runs
         shell: bash
         run: engine/dist/lecturenotes/lecturenotes* doctor --json | tail -n 1
+      - name: Pack the engine as one archive (Mac)
+        if: runner.os == 'macOS'
+        run: tar -czf engine/dist/engine-bin.tgz -C engine/dist lecturenotes
       - working-directory: app
         run: npm install --no-audit --no-fund
       - name: Build the installer

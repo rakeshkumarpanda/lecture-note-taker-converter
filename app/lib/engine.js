@@ -33,10 +33,23 @@ function candidates(settings) {
   return list;
 }
 
+// On Mac the engine ships packed as one archive, because macOS signing does not
+// accept the engine's own Python framework inside the app. It is unpacked once
+// into the app's data folder, keeping its links and its own signature.
+function packedEngine(app) {
+  if (!app || !app.isPackaged) return null;
+  const tgz = path.join(process.resourcesPath, 'engine-bin.tgz');
+  if (!fs.existsSync(tgz)) return null;
+  const dir = path.join(app.getPath('userData'), `engine-${app.getVersion()}`);
+  return { tgz, dir, exe: path.join(dir, 'lecturenotes', 'lecturenotes') };
+}
+
 // The engine bundled inside the installed app (built with PyInstaller). No Python needed.
 function bundledEngine(app) {
   const exe = process.platform === 'win32' ? 'lecturenotes.exe' : 'lecturenotes';
   const places = [];
+  const packed = packedEngine(app);
+  if (packed) places.push(packed.exe);
   if (app && app.isPackaged) places.push(path.join(process.resourcesPath, 'engine-bin', exe));
   places.push(path.join(repoRoot(), 'engine', 'dist', 'lecturenotes', exe));
   return places.find((p) => fs.existsSync(p)) || null;
@@ -78,6 +91,34 @@ class Engine {
     this.vendorDir = vendorDir;
     this.child = null;
     this._python = null;
+  }
+
+  // Unpacks the Mac engine the first time. Safe to call many times.
+  prepare() {
+    if (this._prepared) return this._prepared;
+    const packed = packedEngine(this.app);
+    if (!packed || fs.existsSync(path.join(packed.dir, '.done'))) {
+      this._prepared = Promise.resolve();
+      return this._prepared;
+    }
+    this._prepared = new Promise((resolve, reject) => {
+      fs.rmSync(packed.dir, { recursive: true, force: true });
+      fs.mkdirSync(packed.dir, { recursive: true });
+      execFile('tar', ['-xzf', packed.tgz, '-C', packed.dir], { timeout: 10 * 60 * 1000 }, (err) => {
+        if (err) { this._prepared = null; return reject(new Error(`Could not unpack the notes engine: ${err.message}`)); }
+        fs.writeFileSync(path.join(packed.dir, '.done'), new Date().toISOString());
+        // Remove engines left by older versions of the app.
+        const parent = path.dirname(packed.dir);
+        for (const name of fs.readdirSync(parent)) {
+          if (/^engine-/.test(name) && path.join(parent, name) !== packed.dir) {
+            fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+          }
+        }
+        this._python = null;
+        resolve();
+      });
+    });
+    return this._prepared;
   }
 
   python() {

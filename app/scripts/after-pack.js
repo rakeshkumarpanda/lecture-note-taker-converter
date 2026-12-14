@@ -15,7 +15,8 @@ exports.default = async function afterPack(ctx) {
   if (!fs.existsSync(path.join(dest, 'node_modules', 'graceful-fs'))) throw new Error('npm copy is incomplete');
   // macOS signing refuses links that point outside the app, and some do after
   // copying. Real copies of the files are put in their place.
-  for (const dir of [dest, path.join(resources, 'engine-bin')]) replaceLinks(dir);
+  // (The engine is left alone: on Mac it ships as an archive, see lib/engine.js.)
+  replaceLinks(dest);
 };
 
 function replaceLinks(dir) {

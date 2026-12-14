@@ -138,6 +138,7 @@ function closeMiniBar() {
 async function makeNotes(inputs, title) {
   const outDir = store.newFolder('notes', title);
   send('engine:event', { type: 'step', message: 'Starting', percent: 0, outDir });
+  await engine.prepare();
   const done = await engine.run(inputs, outDir, (ev) => send('engine:event', ev));
   send('engine:event', { type: 'step', message: 'Making the PDF', percent: 97 });
   const pdf = path.join(outDir, 'notes.pdf');
@@ -454,6 +455,7 @@ ipcMain.handle('engine:doctor', () => {
   if (!doctorRun) {
     doctorRun = (async () => {
       try {
+        await engine.prepare();
         return { ok: true, report: await engine.doctor() };
       } catch (e) {
         return { ok: false, error: e.message, code: e.code };
@@ -512,6 +514,7 @@ ipcMain.handle('notes:make', async (_e, { inputs, title }) => {
 ipcMain.handle('notes:remake', async (_e, folder) => {
   try {
     send('engine:event', { type: 'step', message: 'Writing the notes again', percent: 0 });
+    await engine.prepare();
     const done = await engine.rebuild(folder, (ev) => send('engine:event', ev));
     const pdf = path.join(folder, 'notes.pdf');
     await htmlToPdf(path.join(folder, 'notes.html'), pdf);
@@ -521,7 +524,7 @@ ipcMain.handle('notes:remake', async (_e, folder) => {
     return { ok: false, error: e.message, code: e.code };
   }
 });
-ipcMain.handle('notes:ask', (_e, folder, question) => engine.ask(folder, question));
+ipcMain.handle('notes:ask', async (_e, folder, question) => { await engine.prepare(); return engine.ask(folder, question); });
 ipcMain.handle('recordings:list', () => store.recordings());
 ipcMain.handle('notes:cancel', () => engine.cancel());
 ipcMain.handle('notes:pdfAgain', async (_e, folder) => {
