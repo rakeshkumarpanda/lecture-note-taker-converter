@@ -11,6 +11,7 @@ const { Settings } = require('./lib/settings');
 const { Engine } = require('./lib/engine');
 const { Store } = require('./lib/store');
 const { htmlToPdf } = require('./lib/pdf');
+const { captureLink, cancelCapture } = require('./lib/playback');
 const { Tools, TOOLS } = require('./lib/tools');
 
 const HOTKEYS = { mic: 'CommandOrControl+Shift+M', bookmark: 'CommandOrControl+Shift+B' };
@@ -139,10 +140,43 @@ async function makeNotes(inputs, title) {
   const outDir = store.newFolder('notes', title);
   send('engine:event', { type: 'step', message: 'Starting', percent: 0, outDir });
   await engine.prepare();
-  const done = await engine.run(inputs, outDir, (ev) => send('engine:event', ev));
+  const needs = [];
+  const onEvent = (ev) => {
+    if (ev.type === 'need' && ev.what === 'playback' && ev.url) needs.push(ev.url);
+    send('engine:event', ev);
+  };
+  let done;
+  let firstError = null;
+  try {
+    done = await engine.run(inputs, outDir, onEvent);
+  } catch (e) {
+    if (!needs.length || /Cancelled/.test(e.message)) throw e;
+    firstError = e;
+  }
+  if (needs.length) {
+    // A link could not be downloaded. Play it in a hidden window instead and
+    // make the notes again with what was recorded.
+    const replaced = [...inputs];
+    for (const url of [...new Set(needs)]) {
+      const file = path.join(outDir, `played-${replaced.indexOf(url) + 1}.webm`);
+      try {
+        await playLink(url, file);
+        const i = replaced.indexOf(url);
+        if (i >= 0) replaced[i] = file; else replaced.push(file);
+      } catch (e) {
+        if (/Cancelled/.test(e.message)) throw e;
+        send('engine:event', { type: 'warning', message: `Playing ${url} in the background did not work: ${e.message}` });
+      }
+    }
+    if (replaced.some((x, i) => x !== inputs[i])) {
+      send('engine:event', { type: 'step', message: 'Making the notes from the played video', percent: 5 });
+      done = await engine.run(replaced, outDir, (ev) => send('engine:event', ev));
+    } else if (firstError) {
+      throw firstError;
+    }
+  }
   send('engine:event', { type: 'step', message: 'Making the PDF', percent: 97 });
-  const pdf = path.join(outDir, 'notes.pdf');
-  await htmlToPdf(path.join(outDir, 'notes.html'), pdf);
+  const pdf = await makePdf(outDir);
   const result = {
     ...done,
     outDir,
@@ -152,6 +186,46 @@ async function makeNotes(inputs, title) {
   };
   notify('Your notes are ready', done.title || 'Lecture notes');
   return result;
+}
+
+// Plays a video link in a hidden, muted window and records it (see lib/playback.js).
+async function playLink(url, file) {
+  send('engine:event', { type: 'step', message: 'The link could not be downloaded. Playing it in the background instead.', percent: 3 });
+  send('engine:event', { type: 'info', message: 'This takes as long as the video. You can minimise the app. Your speakers stay silent.' });
+  let lastSent = 0;
+  return captureLink(url, file, {
+    onProgress: (st) => {
+      if (st.warning) return send('engine:event', { type: 'warning', message: st.warning });
+      const now = Date.now();
+      if (now - lastSent < 3000) return;
+      lastSent = now;
+      const d = Number.isFinite(st.d) && st.d > 0 ? st.d : 0;
+      const pct = d ? Math.min(45, 3 + (42 * st.t) / d) : 3;
+      const fmt = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, '0')}`;
+      send('engine:event', {
+        type: 'step',
+        message: st.ad ? 'Waiting for an advert to finish' : `Playing in the background: ${fmt(st.t || 0)}${d ? ' of ' + fmt(d) : ''}`,
+        percent: pct,
+      });
+    },
+  });
+}
+
+// The PDF is tried twice. If it still fails, the notes are kept and can be opened
+// and printed from the browser, or the PDF made again later from My notes.
+async function makePdf(outDir) {
+  const pdf = path.join(outDir, 'notes.pdf');
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      await htmlToPdf(path.join(outDir, 'notes.html'), pdf);
+      return pdf;
+    } catch (e) {
+      if (attempt === 2) {
+        send('engine:event', { type: 'warning', message: `The PDF could not be made (${e.message}). Press "Open notes" to read them, or make the PDF again from My notes.` });
+      }
+    }
+  }
+  return null;
 }
 
 // ------------------------------------------------------------ app
@@ -199,6 +273,8 @@ function startApp() {
     });
     win.loadFile(path.join(__dirname, 'src', 'index.html'));
     if (process.argv.includes('--smoke-test')) runSmokeTest();
+    const linkArg = process.argv.find((a) => a.startsWith('--smoke-link='));
+    if (linkArg) runLinkTest(linkArg.slice('--smoke-link='.length));
     win.on('close', (e) => {
       if (store.rec) {
         const choice = dialog.showMessageBoxSync(win, {
@@ -224,6 +300,21 @@ function startApp() {
 }
 
 // ------------------------------------------------------------ smoke test
+// electron . --smoke-link=<url> : makes notes from a link the engine cannot
+// download, so the background player must step in. Prints LINK PASS or LINK FAIL.
+async function runLinkTest(url) {
+  try {
+    const r = await makeNotes([url], 'Link test');
+    const ok = r && r.html && fs.existsSync(r.html) && r.pdf && fs.existsSync(r.pdf)
+      && fs.readdirSync(r.outDir).some((f) => f.startsWith('played-'));
+    console.log(`LINK ${ok ? 'PASS' : 'FAIL'} slides=${r.slides} pdf=${r.pdf}`);
+    app.exit(ok ? 0 : 1);
+  } catch (e) {
+    console.log('LINK FAIL', e.message);
+    app.exit(1);
+  }
+}
+
 // electron . --smoke-test : records the screen for a few seconds through the real
 // UI, stops, makes notes and checks that a PDF came out. Used in CI.
 function runSmokeTest() {
@@ -475,6 +566,15 @@ ipcMain.handle('sources:choose', (_e, id) => { chosenSourceId = id; return true;
 
 ipcMain.handle('rec:start', (_e, { title, kinds }) => {
   const dir = store.startRecording(title, kinds);
+  recWarned = false;
+  // About 1 GB is needed for each hour of recording.
+  try {
+    const st = fs.statfsSync(dir);
+    const freeGb = (st.bavail * st.bsize) / 1e9;
+    if (freeGb < 3) {
+      send('app:toast', `Only ${freeGb.toFixed(1)} GB of disk space is free. A recording uses about 1 GB per hour.`);
+    }
+  } catch (_) { /* not available on this system */ }
   registerHotkeys();
   blockerId = powerSaveBlocker.start('prevent-app-suspension');
   micOnState = false;
@@ -482,7 +582,18 @@ ipcMain.handle('rec:start', (_e, { title, kinds }) => {
   if (!process.env.LNC_NO_MINIBAR) openMiniBar();
   return { dir };
 });
-ipcMain.handle('rec:chunk', (_e, kind, buf) => store.writeChunk(kind, buf));
+let recWarned = false;
+ipcMain.handle('rec:chunk', (_e, kind, buf) => {
+  const ok = store.writeChunk(kind, buf);
+  if (!ok && store.rec && store.rec.error && !recWarned) {
+    recWarned = true;
+    const msg = `The recording could not be saved any more (${store.rec.error}). Free some disk space. `
+      + 'What was recorded so far is kept. Press Stop and make notes.';
+    send('app:toast', msg);
+    notify('Recording problem', msg);
+  }
+  return ok;
+});
 ipcMain.handle('rec:stop', async (_e, info) => {
   unregisterHotkeys();
   if (blockerId !== null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
@@ -516,21 +627,31 @@ ipcMain.handle('notes:remake', async (_e, folder) => {
     send('engine:event', { type: 'step', message: 'Writing the notes again', percent: 0 });
     await engine.prepare();
     const done = await engine.rebuild(folder, (ev) => send('engine:event', ev));
-    const pdf = path.join(folder, 'notes.pdf');
-    await htmlToPdf(path.join(folder, 'notes.html'), pdf);
+    const pdf = await makePdf(folder);
     return { ok: true, result: { ...done, outDir: folder, pdf, html: path.join(folder, 'notes.html'),
       flashcardsPath: done.flashcards ? path.join(folder, done.flashcards) : null } };
   } catch (e) {
     return { ok: false, error: e.message, code: e.code };
   }
 });
-ipcMain.handle('notes:ask', async (_e, folder, question) => { await engine.prepare(); return engine.ask(folder, question); });
+ipcMain.handle('notes:ask', async (_e, folder, question) => {
+  try {
+    await engine.prepare();
+    return await engine.ask(folder, question);
+  } catch (e) {
+    return { type: 'error', message: e.message };
+  }
+});
 ipcMain.handle('recordings:list', () => store.recordings());
-ipcMain.handle('notes:cancel', () => engine.cancel());
+ipcMain.handle('notes:cancel', () => { const a = cancelCapture(); const b = engine.cancel(); return a || b; });
 ipcMain.handle('notes:pdfAgain', async (_e, folder) => {
   const pdf = path.join(folder, 'notes.pdf');
-  await htmlToPdf(path.join(folder, 'notes.html'), pdf);
-  return pdf;
+  try {
+    await htmlToPdf(path.join(folder, 'notes.html'), pdf);
+    return pdf;
+  } catch (e) {
+    return null;
+  }
 });
 
 ipcMain.handle('library:list', (_e, query) => store.search(query));

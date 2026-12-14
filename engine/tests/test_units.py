@@ -99,3 +99,60 @@ def test_sections_from_screen_slides_without_speech():
     m = Material(slides=[Slide(index=1, time=0.0, image="a"), Slide(index=2, time=9.0, image="b")])
     secs = make_sections(m, [], max_chars=10000)
     assert len(secs) == 1 and [s.index for s in secs[0].slides] == [1, 2]
+
+
+def test_ai_hiccup_is_retried_but_lasting_problem_moves_on(monkeypatch):
+    from lecturenotes import llm
+
+    monkeypatch.setattr(llm.FallbackWriter, "RETRY_WAITS", (0, 0))
+
+    class Flaky:
+        label, image_mode = "flaky AI", "text"
+
+        def __init__(self, errors):
+            self.errors = list(errors)
+            self.calls = 0
+
+        def generate(self, req):
+            self.calls += 1
+            if self.errors:
+                raise llm.BackendError(self.errors.pop(0))
+            return "ok"
+
+    busy = Flaky(["Claude API error 529: overloaded", "connection reset by peer"])
+    w = llm.FallbackWriter([busy])
+    assert w.generate(lambda mode: None) == "ok" and busy.calls == 3
+
+    limited = Flaky(["Claude failed: usage limit reached, resets at 5pm"])
+    backup = Flaky([])
+    w = llm.FallbackWriter([limited, backup])
+    assert w.generate(lambda mode: None) == "ok"
+    assert limited.calls == 1 and backup.calls == 1
+
+
+def test_speech_falls_back_to_processor(monkeypatch, tmp_path):
+    import sys
+    import types
+
+    import numpy as np
+
+    from lecturenotes import transcribe as tr
+
+    devices = []
+
+    class FakeModel:
+        def __init__(self, name, device, compute_type):
+            devices.append(device)
+            self.device = device
+
+        def transcribe(self, audio, **kw):
+            if self.device == "cuda":
+                raise RuntimeError("Could not load library cudnn_ops64_9.dll")
+            seg = types.SimpleNamespace(start=0.0, end=1.0, text=" hello ")
+            return iter([seg]), types.SimpleNamespace(duration=1.0)
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
+    monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 1))
+    monkeypatch.setattr(tr, "_load_wav", lambda p: np.zeros(16000, dtype=np.float32))
+    out = tr.transcribe(tmp_path / "x.wav", "Speaker", "base")
+    assert devices == ["cuda", "cpu"] and out[0].text == "hello"

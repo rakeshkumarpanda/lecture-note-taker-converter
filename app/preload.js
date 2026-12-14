@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('api', {
   aiModels: (fresh) => ipcRenderer.invoke('ai:models', fresh),
   onAiLog: (fn) => ipcRenderer.on('ai:log', (_e, ev) => fn(ev)),
 
+  onToast: (fn) => ipcRenderer.on('app:toast', (_e, msg) => fn(msg)),
   onEngine: (fn) => ipcRenderer.on('engine:event', (_e, ev) => fn(ev)),
   onHotkey: (fn) => ipcRenderer.on('hotkey', (_e, k) => fn(k)),
 });

@@ -176,6 +176,9 @@ speech to text less accurate.
    video has captions, the app uses them, which is faster and usually more accurate. Chapters
    become marked moments, and the description (with its links) feeds the reading list.
    Private or paid videos that need a sign in cannot be downloaded. For those, use step 4b.
+   If YouTube is busy ("Too Many Requests") the app waits and tries again. If it still cannot
+   download, it plays the video in a hidden window in the background and records it, so notes
+   are still made. This takes as long as the video.
 4. Press **Make notes**, then **Download PDF**.
 
 Tip: name a transcript file with the word "transcript" in it, so it is read as speech and not as
@@ -224,7 +227,8 @@ By default in `Documents/LectureNotes`:
 | Badge says "No AI found" | Open Settings and press Sign in on one AI card (step 2) |
 | Sign in window did not open | Press Sign in again. The app opens the sign in page in your browser |
 | Gemini says not signed in | Press Sign in, pick "Sign in with Google" in the small window, then close it |
-| A video link fails | The site may need a sign in. Play it on your computer instead (step 4b) |
+| A video link fails | The app retries a busy site, then uses captions, then the speech, then plays the video in a hidden window. If all of that fails, the site needs a sign in. Play it on your computer instead (step 4b) |
+| Making notes stopped part way | Press Try again on the progress screen. Your inputs are kept |
 | No meeting sound on Mac | Allow System Audio Recording, and use macOS 14.2 or newer |
 | Speech model download fails | The first run needs internet once to download the speech model |
 | Slides are missing | Record the whole screen, and keep the slides visible on screen |

@@ -69,6 +69,9 @@ jobs:
         env:
           LNC_BACKEND: mock
         run: xvfb-run -a -s "-screen 0 1280x800x24" npx electron . --no-sandbox --smoke-test
+      - name: Background player records a playing video
+        working-directory: app
+        run: xvfb-run -a -s "-screen 0 1280x800x24" npx electron test/capture-smoke.js --no-sandbox
 
   web-link:
     name: Video link check (YouTube, may be blocked on CI)

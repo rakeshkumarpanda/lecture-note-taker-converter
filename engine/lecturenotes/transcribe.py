@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from pathlib import Path
 
 from .model import Segment
@@ -51,9 +52,40 @@ def transcribe(wav: str | Path, speaker: str, model_name: str = "auto", language
         pass
     if progress:
         progress.info(f"Loading speech model '{name}' on {device}. The first run downloads it once.")
-    model = WhisperModel(name, device=device, compute_type=compute)
+    audio = _load_wav(wav)
+    try:
+        return _run_whisper(WhisperModel, name, device, compute, audio, language, speaker, progress, duration)
+    except Exception as exc:
+        if device == "cpu":
+            raise
+        # A graphics card often lacks a library (for example cuDNN on Windows). The
+        # main processor always works, only slower.
+        if progress:
+            progress.warn(f"Speech to text on the graphics card failed ({str(exc)[:120]}). Using the main processor.")
+        return _run_whisper(WhisperModel, name, "cpu", "int8", audio, language, speaker, progress, duration)
+
+
+def _load_model(WhisperModel, name, device, compute, progress):
+    """Loads the model, trying again if the first download is cut off."""
+    waits = (5, 20, 60)
+    for attempt, wait in enumerate((*waits, None)):
+        try:
+            return WhisperModel(name, device=device, compute_type=compute)
+        except Exception as exc:
+            low = str(exc).lower()
+            network = any(w in low for w in ("connection", "timed out", "timeout", "temporarily", "429", "502",
+                                              "503", "504", "reset", "network", "incomplete", "max retries"))
+            if wait is None or not network:
+                raise
+            if progress:
+                progress.info(f"The speech model download was interrupted. Trying again in {wait} seconds.")
+            time.sleep(wait)
+
+
+def _run_whisper(WhisperModel, name, device, compute, audio, language, speaker, progress, duration):
+    model = _load_model(WhisperModel, name, device, compute, progress)
     seg_iter, info = model.transcribe(
-        _load_wav(wav),
+        audio,
         language=language or None,
         vad_filter=True,
         beam_size=5,

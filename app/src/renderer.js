@@ -149,6 +149,7 @@ function aiLog(line) {
   }
 }
 api.onAiLog((ev) => aiLog(ev.line));
+api.onToast((msg) => toast(msg, 9000));
 
 async function renderAiCards() {
   const [tools, settings, doc, models] = await Promise.all([api.aiTools(), api.getSettings(), api.doctor(),
@@ -470,6 +471,7 @@ function showProgress() {
   $('#prog-done').classList.add('hidden');
   $('#prog-cancel').classList.remove('hidden');
   $('#prog-close').classList.add('hidden');
+  $('#prog-retry').classList.add('hidden');
 }
 function logLine(text, cls) {
   const li = document.createElement('li');
@@ -493,7 +495,13 @@ async function runNotes(inputs, title) {
   updateStart();
   renderFiles();
   showProgress();
-  const r = await api.makeNotes(inputs, title);
+  state.lastRun = { inputs, title };
+  let r;
+  try {
+    r = await api.makeNotes(inputs, title);
+  } catch (e) {
+    r = { ok: false, error: e.message || String(e) };
+  }
   finishRun(r);
 }
 
@@ -508,6 +516,8 @@ function finishRun(r) {
     $('#prog-step').textContent = r.code === 'NO_PYTHON'
       ? 'The notes engine is not set up yet. Run the setup script from the guide, then try again. Your recording is saved.'
       : r.error;
+    // Anything that failed can be tried again with the same inputs in one press.
+    $('#prog-retry').classList.toggle('hidden', r.error === 'Cancelled' || !state.lastRun);
     return;
   }
   const res = r.result;
@@ -523,16 +533,18 @@ function finishRun(r) {
   $('#prog-summary').textContent = `${parts.join(', ')}. ${who}`;
   $('#prog-done').classList.remove('hidden');
   $('#dl-cards').classList.toggle('hidden', !res.flashcardsPath);
+  $('#dl-pdf').classList.toggle('hidden', !res.pdf);
   state.files = [];
   $('#url').value = '';
   renderFiles();
 }
 $('#prog-cancel').onclick = () => api.cancelNotes();
+$('#prog-retry').onclick = () => { if (state.lastRun) runNotes(state.lastRun.inputs, state.lastRun.title); };
 $('#prog-close').onclick = () => $('#progress').classList.add('hidden');
 $('#dl-pdf').onclick = () => state.lastResult && api.saveAs(state.lastResult.pdf, `${(state.lastResult.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
 $('#open-html').onclick = () => state.lastResult && api.open(state.lastResult.html);
 $('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
-$('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf);
+$('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf || state.lastResult.html);
 
 // ------------------------------------------------------------ library
 async function loadLibrary() {
@@ -554,6 +566,7 @@ async function loadLibrary() {
     btn('Download PDF', async () => {
       let pdf = it.pdf;
       if (!pdf) pdf = await api.pdfAgain(it.folder);
+      if (!pdf) { toast('The PDF could not be made. Press Open and print the notes from your browser instead.', 7000); return; }
       api.saveAs(pdf, `${(it.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
     }, 'primary');
     btn('Open', () => api.open(it.html));
@@ -595,7 +608,9 @@ async function remake(folder) {
   state.busy = true;
   showProgress();
   $('#prog-title').textContent = 'Writing the notes again with your current settings';
-  const r = await api.remake(folder);
+  state.lastRun = null;
+  let r;
+  try { r = await api.remake(folder); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
   finishRun(r);
 }
 

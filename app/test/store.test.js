@@ -45,3 +45,18 @@ test('settings keep the API key out of the public view and the engine file', () 
   assert.strictEqual(new Settings(dir, null).data.depth, 'quick');
   assert.strictEqual(safeName('a/b:c d'), 'abc_d');
 });
+
+test('a broken recording file does not crash and still stops cleanly', async () => {
+  const fs2 = require('fs');
+  const os2 = require('os');
+  const path2 = require('path');
+  const { Store } = require('../lib/store');
+  const dir = fs2.mkdtempSync(path2.join(os2.tmpdir(), 'lnc-st-'));
+  const st = new Store(() => dir);
+  st.startRecording('Broken', ['screen']);
+  st.rec.streams.screen.emit('error', new Error('ENOSPC: no space left on device'));
+  assert.equal(st.writeChunk('screen', new Uint8Array([1, 2, 3])), false);
+  assert.match(st.rec.error, /ENOSPC/);
+  const out = await st.stopRecording({});
+  assert.ok(out.dir);
+});

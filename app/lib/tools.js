@@ -85,7 +85,24 @@ class Tools {
     return out;
   }
 
-  install(name, onLine = () => {}) {
+  // Installs a tool, trying twice more if the download is cut off.
+  async install(name, onLine = () => {}) {
+    let lastErr;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        return await this.installOnce(name, onLine);
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 3) {
+          onLine(`The download stopped. Trying again (${attempt + 1} of 3)…`);
+          await new Promise((r) => setTimeout(r, attempt * 5000));
+        }
+      }
+    }
+    throw lastErr;
+  }
+
+  installOnce(name, onLine = () => {}) {
     const t = TOOLS[name];
     if (!t) return Promise.reject(new Error(`Unknown tool ${name}`));
     fs.mkdirSync(this.dir, { recursive: true });

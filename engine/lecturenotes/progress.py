@@ -36,6 +36,11 @@ class Progress:
     def warn(self, message: str) -> None:
         self._emit("warning", message)
 
+    def need(self, message: str, **extra) -> None:
+        """Asks the desktop app for help it can give, such as playing a video link
+        in the background when it cannot be downloaded."""
+        self._emit("need", message, **extra)
+
     def done(self, message: str, **extra) -> None:
         self._emit("done", message, percent=100, **extra)
 

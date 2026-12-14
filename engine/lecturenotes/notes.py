@@ -230,9 +230,11 @@ class NotesWriter:
         if ai_parts < total:
             out += ["> **Note:** " + (
                 "No AI was available, so these notes hold the organised transcript, slides and questions. "
-                "Sign in to Claude Code or install Ollama, then run the notes again for full study notes."
+                "For full study notes, open Settings in the app, sign in to Claude, ChatGPT or Gemini (or set up "
+                "free local AI), then press Remake in My notes."
                 if ai_parts == 0 else
-                f"The AI wrote {ai_parts} of {total} parts. The other parts hold the organised transcript."), ""]
+                f"The AI wrote {ai_parts} of {total} parts. The other parts hold the organised transcript. "
+                "Press Remake in My notes to try those parts again."), ""]
         for w in m.warnings:
             out += [f"> {w}", ""]
         if top:

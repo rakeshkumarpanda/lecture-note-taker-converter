@@ -26,7 +26,7 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
     progress.step("Reading your files and recording", 2)
     material = ingest(inputs, out, settings, progress)
     if not (material.segments or material.slides or material.documents):
-        raise SystemExit("Nothing could be read from the inputs. Check the files and try again.")
+        raise SystemExit("Nothing could be read from the inputs. The reasons are listed above.")
 
     progress.step("Finding questions and answers", 48)
     qa = find_qa(material.segments)

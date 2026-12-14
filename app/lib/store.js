@@ -34,8 +34,11 @@ class Store {
     for (const k of kinds) {
       files[k] = `${k}.webm`;
       streams[k] = fs.createWriteStream(path.join(dir, files[k]));
+      // A full disk or a removed drive must not crash the app. The error is kept
+      // and shown, and what was written so far stays usable.
+      streams[k].on('error', (e) => { if (this.rec) this.rec.error = this.rec.error || e.message; });
     }
-    this.rec = { dir, title, files, streams, started: Date.now() };
+    this.rec = { dir, title, files, streams, started: Date.now(), error: null };
     // Written now, so a crash or power cut still leaves a folder the engine can read.
     fs.writeFileSync(path.join(dir, 'session.json'), JSON.stringify({
       title: title || '', started: new Date().toISOString(), files, bookmarks: [], unfinished: true,
@@ -45,15 +48,24 @@ class Store {
 
   writeChunk(kind, buf) {
     const r = this.rec;
-    if (!r || !r.streams[kind]) return false;
-    r.streams[kind].write(Buffer.from(buf));
+    if (!r || !r.streams[kind] || r.error) return false;
+    try {
+      r.streams[kind].write(Buffer.from(buf));
+    } catch (e) {
+      r.error = r.error || e.message;
+      return false;
+    }
     return true;
   }
 
   async stopRecording({ bookmarks = [], micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting' } = {}) {
     const r = this.rec;
     if (!r) throw new Error('No recording is running.');
-    await Promise.all(Object.values(r.streams).map((s) => new Promise((res) => s.end(res))));
+    // A stream that hit an error may never report that it closed, so stop waiting after 10 s.
+    await Promise.all(Object.values(r.streams).map((s) => new Promise((res) => {
+      const t = setTimeout(res, 10000);
+      try { s.end(() => { clearTimeout(t); res(); }); } catch (_) { clearTimeout(t); res(); }
+    })));
     const files = {};
     for (const [k, f] of Object.entries(r.files)) {
       const full = path.join(r.dir, f);

@@ -20,6 +20,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -436,7 +437,19 @@ def resolve_chain(s: Settings, log=None) -> list[Backend]:
 
 
 class FallbackWriter:
-    """Calls the first backend; on failure moves to the next one for the rest of the run."""
+    """Calls the first backend; on failure moves to the next one for the rest of the run.
+
+    A short hiccup (the service is busy, the network dropped) is tried again on the
+    same AI after a pause, so one blip does not lose the best AI for the whole run.
+    A lasting problem (not signed in, usage limit reached, too slow) moves on at once.
+    """
+
+    RETRY_WAITS = (15, 45)
+    LASTING = ("usage limit", "limit reached", "limit will reset", "resets at", "not signed in", "not logged in",
+               "please log in", "please run /login", "authentication", "unauthorized", "401", "403",
+               "credit balance", "quota", "billing", "not installed", "took too long", "not found")
+    PASSING = ("overloaded", "529", "500", "502", "503", "504", "econnreset", "connection", "network",
+               "temporarily", "try again", "timed out", "socket", "429", "rate limit", "internal server error")
 
     def __init__(self, chain: list[Backend], log=None):
         self.chain = list(chain)
@@ -447,16 +460,29 @@ class FallbackWriter:
     def current(self) -> Backend | None:
         return self.chain[0] if self.chain else None
 
+    @classmethod
+    def passing(cls, exc: Exception) -> bool:
+        text = str(exc).lower()
+        if any(w in text for w in cls.LASTING):
+            return False
+        return any(w in text for w in cls.PASSING)
+
     def generate(self, build) -> str | None:
         """`build(image_mode)` returns the Request, so the prompt matches each AI's image support."""
         while self.chain:
             be = self.chain[0]
-            try:
-                text = be.generate(build(be.image_mode))
-                if be.label not in self.used:
-                    self.used.append(be.label)
-                return text
-            except Exception as exc:
-                self.log(f"{be.label} failed ({exc}). Switching to the next AI.")
-                self.chain.pop(0)
+            for attempt, wait in enumerate((*self.RETRY_WAITS, None)):
+                try:
+                    text = be.generate(build(be.image_mode))
+                    if be.label not in self.used:
+                        self.used.append(be.label)
+                    return text
+                except Exception as exc:
+                    if wait is not None and self.passing(exc):
+                        self.log(f"{be.label} had a short problem ({str(exc)[:160]}). Trying again in {wait} seconds.")
+                        time.sleep(wait)
+                        continue
+                    self.log(f"{be.label} failed ({str(exc)[:300]}). Switching to the next AI.")
+                    self.chain.pop(0)
+                    break
         return None

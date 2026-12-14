@@ -16,6 +16,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 from . import media, ocr, slides as slides_mod, transcribe as tr, voice
@@ -86,6 +87,16 @@ class Ingestor:
 
     # ------------------------------------------------------------ entry
     def add(self, item: str) -> None:
+        """Reads one input. A problem with one input is reported and the rest go on."""
+        try:
+            self._add(item)
+        except Exception as exc:  # never let one input stop the whole run
+            msg = f"Skipped {item}: {str(exc).splitlines()[0][:200] if str(exc) else type(exc).__name__}"
+            self.m.warnings.append(msg)
+            self.p.warn(msg)
+
+    def _add(self, item: str) -> None:
+        item = item.strip()
         if re.match(r"^https?://", item):
             self._add_url(item)
             return
@@ -140,7 +151,12 @@ class Ingestor:
     # ------------------------------------------------------------ kinds
     def _add_recording(self, folder: Path) -> None:
         """A folder saved by the desktop recorder."""
-        info = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+        try:
+            info = json.loads((folder / "session.json").read_text(encoding="utf-8"))
+        except Exception:
+            # The app may have closed while saving. The recorded files are still used.
+            info = {}
+            self.p.warn("The recording's details file was damaged. Using the recorded files as they are.")
         self.m.title_hint = self.m.title_hint or info.get("title", "")
         self.p.step(f"Reading recording '{info.get('title') or folder.name}'")
         for b in info.get("bookmarks", []):
@@ -161,7 +177,11 @@ class Ingestor:
             spans = [(float(sp.get("start", 0)), float(sp.get("end") or 1e9)) for sp in info.get("voiceSpans", [])]
             if info.get("micMode") == "auto":
                 # Keep what you said to the meeting, drop side talk (see voice.py).
-                mine, log = voice.filter_my_speech(mine, meeting_segs, spans)
+                try:
+                    mine, log = voice.filter_my_speech(mine, meeting_segs, spans)
+                except Exception as exc:
+                    self.p.warn(f"Could not sort out your own voice ({exc}). Your mic was left out of the notes.")
+                    mine, log = [], []
                 for line in log:
                     self.p.info("Your voice: " + line)
             elif spans:
@@ -173,7 +193,7 @@ class Ingestor:
         if screen.exists():
             self.p.step("Finding slides in the screen recording", 40)
             self._video_slides(screen)
-        for extra in info.get("attachments", []):
+        for extra in info.get("attachments", []) or []:
             self.add(str(folder / extra))
 
     def _video_slides(self, path: Path) -> None:
@@ -183,13 +203,22 @@ class Ingestor:
                 src = media.remux_for_seeking(path, self.work / f"{path.stem}_fixed.mkv", self.ffmpeg)
             except Exception:
                 src = path
-        found = slides_mod.extract_slides(src, self.assets, sample_seconds=self.s.slide_sample_seconds,
-                                          threshold=self.s.slide_change_threshold,
-                                          start_index=self._slide_index, progress=self.p,
-                                          board=self.s.board_capture)
+        try:
+            found = self._find_slides(src)
+        except Exception as exc:
+            msg = f"Could not find slides in {path.name} ({str(exc)[:150]}). The speech is still used."
+            self.m.warnings.append(msg)
+            self.p.warn(msg)
+            return
         for sl in found:
             sl.source = path.name
         self._add_slides(found)
+
+    def _find_slides(self, src: Path):
+        return slides_mod.extract_slides(src, self.assets, sample_seconds=self.s.slide_sample_seconds,
+                                          threshold=self.s.slide_change_threshold,
+                                          start_index=self._slide_index, progress=self.p,
+                                          board=self.s.board_capture)
 
     def _safe_speech(self, path: Path, speaker: str) -> list[Segment]:
         """Speech to text that reports a problem instead of stopping the run."""
@@ -340,12 +369,61 @@ class Ingestor:
         else:
             self.m.documents.append((path.name, json.dumps(data, indent=1)[:200000]))
 
+    # Words in download errors that mean "try again in a moment".
+    _TRANSIENT = ("429", "too many requests", "timed out", "timeout", "temporarily", "connection reset",
+                  "connection aborted", "remote end closed", "502", "503", "504", "incomplete read",
+                  "unable to download api page", "got error")
+    _RETRY_WAITS = (5, 20, 45)
+
+    @staticmethod
+    def _plain_reason(exc: Exception) -> str:
+        """A download error in plain words, with what to do about it."""
+        text = str(exc)
+        low = text.lower()
+        if "429" in low or "too many requests" in low:
+            return ("the site is limiting downloads from your network right now (too many requests). "
+                    "Wait a few minutes and try again, or play the video and use Record, "
+                    "'A video playing on my computer'")
+        if "not a bot" in low or "sign in to confirm" in low:
+            return ("the site asked to confirm you are not a robot. Play the video and use Record, "
+                    "'A video playing on my computer'")
+        if "private video" in low:
+            return "the video is private"
+        if "members-only" in low or "join this channel" in low or "premium" in low:
+            return "the video is only for paying members. Play it and use Record, 'A video playing on my computer'"
+        if "video unavailable" in low or "has been removed" in low or "not available" in low:
+            return "the video is not available (removed, blocked in your country, or the link is wrong)"
+        if "drm" in low:
+            return "the video is protected against copying. Play it and use Record, 'A video playing on my computer'"
+        if "unsupported url" in low:
+            return "this site is not supported. Play the video and use Record, 'A video playing on my computer'"
+        if "getaddrinfo" in low or "name or service not known" in low or "network is unreachable" in low:
+            return "there is no internet connection"
+        line = text.replace("ERROR: ", "").splitlines()[0] if text else type(exc).__name__
+        return line[:200]
+
+    def _retrying(self, what: str, fn):
+        """Runs fn(), waiting and trying again when the site is busy or the network drops."""
+        for attempt, wait in enumerate((*self._RETRY_WAITS, None)):
+            try:
+                return fn()
+            except Exception as exc:
+                low = str(exc).lower()
+                if wait is None or not any(w in low for w in self._TRANSIENT):
+                    raise
+                self.p.info(f"{what}: the site is busy, trying again in {wait} seconds "
+                            f"(attempt {attempt + 2} of {len(self._RETRY_WAITS) + 1})")
+                time.sleep(wait)
+
     def _add_url(self, url: str) -> None:
         """A video link (YouTube, Vimeo, a course site and about 1,800 others).
 
-        The video's own captions are used when it has them, since they are fast and
-        usually accurate. Speech to text runs only when there are none. The picture is
-        downloaded at up to 720p, which is enough to read slides.
+        Each part is fetched on its own, with retries, so one failing part does not
+        lose the rest:
+          1. the video's details (title, chapters, description, caption list)
+          2. the captions, used instead of speech to text when present
+          3. the picture (up to 720p) for slides and boards, or the sound only if
+             the picture cannot be had
         """
         try:
             import yt_dlp
@@ -354,8 +432,7 @@ class Ingestor:
             self.m.warnings.append(msg)
             self.p.warn(msg)
             return
-        self.p.step(f"Downloading {url}")
-        want = self.s.language or "en"
+        self.p.step(f"Reading the video link {url}")
         last = {"pct": -10}
 
         def hook(d: dict) -> None:
@@ -366,39 +443,97 @@ class Ingestor:
                     last["pct"] = pct
                     self.p.step(f"Downloading video {pct}%")
 
-        opts = {
-            "format": "bv*[height<=720]+ba/b[height<=720]/b",
-            "merge_output_format": "mp4",
-            "outtmpl": str(self.work / "web.%(ext)s"),
+        base = {
             "noplaylist": True,
             "quiet": True,
             "no_warnings": True,
             "noprogress": True,
-            "progress_hooks": [hook],
-            "writesubtitles": True,
-            "writeautomaticsub": True,
-            "subtitleslangs": [want, f"{want}-orig", f"{want}.*"],
-            "subtitlesformat": "vtt/best",
-            "ignoreerrors": False,
+            "retries": 5,
+            "fragment_retries": 5,
+            "extractor_retries": 3,
+            "socket_timeout": 30,
         }
         if self.ffmpeg:
-            opts["ffmpeg_location"] = str(self.ffmpeg)
+            base["ffmpeg_location"] = str(self.ffmpeg)
         # YouTube needs a JavaScript engine. The desktop app passes its own built-in
         # Node.js here, so nothing extra has to be installed.
         node = os.environ.get("LNC_NODE")
-        if node:
-            opts["js_runtimes"] = {"node": {"path": node}, "deno": {}}
-        else:
-            opts["js_runtimes"] = {"deno": {}, "node": {}, "bun": {}}
+        base["js_runtimes"] = {"node": {"path": node}, "deno": {}} if node else {"deno": {}, "node": {}, "bun": {}}
+
+        # 1. Details
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(url, download=True) or {}
-        except Exception as exc:  # network, private video, removed video, sign-in needed
-            msg = f"Could not download {url}: {str(exc).splitlines()[0][:200]}"
+            def details():
+                with yt_dlp.YoutubeDL({**base, "skip_download": True}) as ydl:
+                    return ydl.extract_info(url, download=False) or {}
+            info = self._retrying("Reading the video details", details)
+        except Exception as exc:
+            msg = f"Could not open {url}: {self._plain_reason(exc)}."
             self.m.warnings.append(msg)
             self.p.warn(msg)
+            self.p.need("This video can be played in the background instead.", what="playback", url=url)
             return
+        if info.get("_type") == "playlist" and info.get("entries"):
+            first = next((e for e in info["entries"] if e), None)
+            if first:
+                self.p.warn("This link is a playlist. Only its first video is used. Add the other videos one by one.")
+                info = first
         self.m.title_hint = self.m.title_hint or info.get("title", "")
+        self._video_about(info)
+
+        # 2. Captions
+        segs: list[Segment] = []
+        try:
+            segs = self._fetch_captions(yt_dlp, base, info)
+        except Exception as exc:
+            self.p.warn(f"The video's captions could not be read ({self._plain_reason(exc)}). "
+                        "Speech to text is used instead.")
+        if len(segs) >= 3:
+            self.p.step("Using the video's own captions (no speech to text needed)")
+            self.m.segments.extend(segs)
+
+        # 3. Picture (and sound)
+        page = info.get("webpage_url") or url
+        video = None
+        for fmt, label in (("bv*[height<=720]+ba/b[height<=720]/b", "video"), ("ba/b", "sound")):
+            for old in self.work.glob("web.*"):
+                old.unlink(missing_ok=True)
+            try:
+                def download(fmt=fmt):
+                    opts = {**base, "format": fmt, "merge_output_format": "mp4",
+                            "outtmpl": str(self.work / "web.%(ext)s"), "progress_hooks": [hook]}
+                    with yt_dlp.YoutubeDL(opts) as ydl:
+                        ydl.download([page])
+                self._retrying(f"Downloading the {label}", download)
+                files = [f for f in self.work.glob("web.*") if f.suffix.lower() not in (".part", ".ytdl", ".vtt")]
+                if files:
+                    video = files[0]
+                    break
+            except Exception as exc:
+                reason = self._plain_reason(exc)
+                if label == "video":
+                    self.p.warn(f"The video picture could not be downloaded ({reason}). Trying the sound only.")
+                else:
+                    self.p.warn(f"The sound could not be downloaded either ({reason}).")
+            if segs:
+                break  # captions are enough for the words; do not fetch the sound alone
+        if video is None:
+            if not segs:
+                msg = f"Could not read {url}: neither captions nor sound could be downloaded."
+                self.m.warnings.append(msg)
+                self.p.warn(msg)
+                self.p.need("This video can be played in the background instead.", what="playback",
+                            url=info.get("webpage_url") or url)
+            else:
+                self.m.warnings.append("Slides and boards from the video are missing, because its picture "
+                                       "could not be downloaded. The notes use its captions.")
+            return
+        pr = media.probe(video, self.ffmpeg)
+        if len(segs) < 3 and pr.has_audio:
+            self.m.segments.extend(self._safe_speech(video, "Speaker"))
+        if pr.has_video:
+            self._video_slides(video)
+
+    def _video_about(self, info: dict) -> None:
         about = []
         if info.get("uploader"):
             about.append(f"Channel: {info['uploader']}")
@@ -414,35 +549,48 @@ class Ingestor:
         for ch in info.get("chapters") or []:
             self.m.bookmarks.append(Bookmark(time=float(ch.get("start_time") or 0), label=ch.get("title", "")))
 
-        videos = [f for f in self.work.glob("web.*") if f.suffix.lower() not in (".vtt", ".srt", ".json")]
-        if not videos:
-            msg = f"Could not download {url}"
-            self.m.warnings.append(msg)
-            self.p.warn(msg)
-            return
-        video = videos[0]
-        subs = self._pick_captions(info)
-        segs = tr.parse_captions(subs.read_text(encoding="utf-8", errors="replace")) if subs else []
-        if len(segs) >= 3:
-            self.p.step("Using the video's own captions (no speech to text needed)")
-            self.m.segments.extend(segs)
-        else:
-            pr = media.probe(video, self.ffmpeg)
-            if pr.has_audio:
-                self.m.segments.extend(self._safe_speech(video, "Speaker"))
-        self._video_slides(video)
+    def _fetch_captions(self, yt_dlp, base: dict, info: dict) -> list[Segment]:
+        """Downloads one caption track: one written by a person if there is one, else the
+        automatic one, in the spoken language (or English)."""
+        track = self._pick_caption_track(info)
+        if not track:
+            return []
+        lang, entry = track
+        self.p.info(f"Reading captions ({lang})")
 
-    def _pick_captions(self, info: dict) -> Path | None:
-        """Captions written by a person beat automatic ones."""
-        files = sorted(self.work.glob("web.*.vtt"))
-        if not files:
+        def get():
+            with yt_dlp.YoutubeDL(base) as ydl:
+                return ydl.urlopen(entry["url"]).read().decode("utf-8", errors="replace")
+        text = self._retrying("Reading the captions", get)
+        (self.work / f"web.{lang}.vtt").write_text(text, encoding="utf-8")
+        return tr.parse_captions(text)
+
+    def _pick_caption_track(self, info: dict):
+        want = (self.s.language or "").lower()
+        spoken = (info.get("language") or "").lower()
+        prefs = [p for p in (want, spoken, "en") if p]
+        manual = info.get("subtitles") or {}
+        auto = info.get("automatic_captions") or {}
+
+        def vtt(entries):
+            for e in entries or []:
+                if e.get("ext") == "vtt" and e.get("url"):
+                    return e
             return None
-        manual = set((info.get("subtitles") or {}).keys())
-        for f in files:
-            lang = f.name[len("web."):-len(".vtt")]
-            if lang in manual:
-                return f
-        return files[0]
+
+        for pool, names in ((manual, None), (auto, None)):
+            for p in prefs:
+                for code in ([f"{p}-orig", p] if pool is auto else [p]) + sorted(k for k in pool if k.startswith(p + "-")):
+                    e = vtt(pool.get(code))
+                    if e:
+                        return code, e
+        # Captions written by a person in another language still beat nothing.
+        for code, entries in manual.items():
+            e = vtt(entries)
+            if e:
+                return code, e
+        return None
+
 
 def ingest(inputs: list[str], out_dir: Path, settings: Settings, progress: Progress) -> Material:
     ing = Ingestor(out_dir, settings, progress)
