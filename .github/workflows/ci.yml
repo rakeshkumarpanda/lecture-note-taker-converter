@@ -135,7 +135,7 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: windows-latest, args: --win --x64 }
-          - { name: Mac Apple chip, os: macos-latest, args: --mac --arm64 }
+          - { name: Mac Apple chip, os: macos-14, args: --mac --arm64 }
           - { name: Mac Intel chip, os: macos-15-intel, args: --mac --x64 }
     steps:
       - uses: actions/checkout@v4
