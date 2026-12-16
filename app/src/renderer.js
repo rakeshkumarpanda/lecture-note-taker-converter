@@ -414,7 +414,7 @@ async function loadSources() {
 }
 
 function updateStart() {
-  $('#rec-start').disabled = !(state.sourceId && $('#consent').checked) || state.busy;
+  $('#rec-start').disabled = !(state.sourceId && $('#consent').checked) || Boolean(state.recorder);
   const hint = $('#rec-hint');
   if (!$('#consent').checked) hint.textContent = 'Tick the box above first.';
   else if (!state.sourceId) hint.textContent = 'Choose a screen or window.';
@@ -521,11 +521,12 @@ async function stopRecording(makeNotes) {
   for (const sp of state.voiceSpans) if (sp.end === null) sp.end = end;
   await rec.stop();
   pushState();
-  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode });
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes });
   $('#rec-live').classList.add('hidden');
   $('#rec-setup').classList.remove('hidden');
   if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
-  else toast('Recording saved. You can make notes from it later in "From files".');
+  else toast('Recording saved. Make notes from it any time: My notes, Recordings, Make notes.', 8000);
+  updateStart();
 }
 
 function addBookmark() {
@@ -569,7 +570,7 @@ function renderFiles() {
     li.appendChild(b);
     ul.appendChild(li);
   });
-  $('#files-go').disabled = !(state.files.length || $('#url').value.trim()) || state.busy;
+  $('#files-go').disabled = !(state.files.length || $('#url').value.trim());
 }
 function addFiles(paths) {
   for (const p of paths) if (p && !state.files.includes(p)) state.files.push(p);
@@ -586,17 +587,24 @@ $('#files-go').onclick = () => {
   const url = $('#url').value.trim();
   if (url) inputs.push(url);
   runNotes(inputs, $('#files-title').value.trim());
+  // The files go with the job, so the list is ready for the next lecture.
+  state.files = [];
+  $('#url').value = '';
+  $('#files-title').value = '';
+  renderFiles();
 };
 
 // ------------------------------------------------------------ progress
-function showProgress() {
-  $('#progress').classList.remove('hidden');
+function showProgress(open = true) {
+  state.jobPercent = 0;
+  if (open) $('#progress').classList.remove('hidden');
   $('#prog-title').textContent = 'Making your notes';
   $('#prog-bar').style.width = '0%';
   $('#prog-step').textContent = 'Starting';
   $('#prog-log').innerHTML = '';
   $('#prog-done').classList.add('hidden');
   $('#prog-cancel').classList.remove('hidden');
+  $('#prog-hide').classList.remove('hidden');
   $('#prog-close').classList.add('hidden');
   $('#prog-retry').classList.add('hidden');
 }
@@ -609,34 +617,82 @@ function logLine(text, cls) {
   log.scrollTop = log.scrollHeight;
 }
 api.onEngine((ev) => {
-  if (typeof ev.percent === 'number') $('#prog-bar').style.width = `${Math.max(2, ev.percent)}%`;
+  if (typeof ev.percent === 'number') {
+    $('#prog-bar').style.width = `${Math.max(2, ev.percent)}%`;
+    state.jobPercent = Math.round(ev.percent);
+    updateJobChip();
+  }
   if (ev.type === 'step') $('#prog-step').textContent = ev.message;
   else if (ev.type === 'warning') logLine(ev.message, 'warning');
   else if (ev.type === 'error') logLine(ev.message, 'error');
   else if (ev.type === 'info') logLine(ev.message);
 });
 
-async function runNotes(inputs, title) {
+// Notes are made one at a time. More jobs wait in a line and start by
+// themselves, so a new recording can start while earlier notes are still made.
+state.queue = [];
+function runNotes(inputs, title) {
   if (!inputs.length) return;
+  queueJob({ kind: 'make', inputs, title: title || '' });
+}
+function queueJob(job) {
+  state.queue.push(job);
+  if (state.busy) toast(`Added to the line. ${plural(state.queue.length, 'job')} waiting. It starts by itself.`, 5000);
+  updateJobChip();
+  pumpQueue();
+}
+async function pumpQueue() {
+  if (state.busy || !state.queue.length) return;
+  const job = state.queue.shift();
   state.busy = true;
-  updateStart();
+  state.job = job;
   renderFiles();
-  showProgress();
-  state.lastRun = { inputs, title };
+  // While recording, the progress window stays out of the way.
+  showProgress(!state.recorder && !state.progressHidden);
+  updateJobChip();
   let r;
   try {
-    r = await api.makeNotes(inputs, title);
+    if (job.kind === 'remake') {
+      $('#prog-title').textContent = 'Writing the notes again with your current settings';
+      state.lastRun = null;
+      r = await api.remake(job.folder);
+    } else {
+      state.lastRun = { inputs: job.inputs, title: job.title };
+      r = await api.makeNotes(job.inputs, job.title);
+    }
   } catch (e) {
     r = { ok: false, error: e.message || String(e) };
   }
   finishRun(r);
+  state.job = null;
+  updateJobChip(r);
+  if ($('#tab-library').classList.contains('active')) loadLibrary();
+  pumpQueue();
+}
+function updateJobChip(last) {
+  const chip = $('#job-chip');
+  if (state.busy) {
+    const waiting = state.queue.length ? ` · ${state.queue.length} waiting` : '';
+    chip.textContent = `Making notes ${state.jobPercent || 0}%${waiting}`;
+    chip.className = 'job-chip busy';
+  } else if (last) {
+    chip.textContent = last.ok ? 'Notes ready' : 'Notes stopped';
+    chip.className = `job-chip ${last.ok ? 'ok' : 'bad'}`;
+  } else {
+    chip.className = 'job-chip hidden';
+  }
 }
 
 function finishRun(r) {
   state.busy = false;
   updateStart();
+  if ($('#progress').classList.contains('hidden')) {
+    const name = (r.result && r.result.title) || (state.job && state.job.title) || 'your lecture';
+    toast(r.ok ? `Notes ready: ${name}. Find them in My notes.` : `Notes for ${name} stopped: ${r.error}`, 9000);
+  }
   renderFiles();
   $('#prog-cancel').classList.add('hidden');
+  $('#prog-hide').classList.add('hidden');
   $('#prog-close').classList.remove('hidden');
   if (!r.ok) {
     $('#prog-title').textContent = r.error === 'Cancelled' ? 'Cancelled' : 'Something went wrong';
@@ -661,13 +717,13 @@ function finishRun(r) {
   $('#prog-done').classList.remove('hidden');
   $('#dl-cards').classList.toggle('hidden', !res.flashcardsPath);
   $('#dl-pdf').classList.toggle('hidden', !res.pdf);
-  state.files = [];
-  $('#url').value = '';
   renderFiles();
 }
 $('#prog-cancel').onclick = () => api.cancelNotes();
 $('#prog-retry').onclick = () => { if (state.lastRun) runNotes(state.lastRun.inputs, state.lastRun.title); };
 $('#prog-close').onclick = () => $('#progress').classList.add('hidden');
+$('#prog-hide').onclick = () => { state.progressHidden = true; $('#progress').classList.add('hidden'); };
+$('#job-chip').onclick = () => { state.progressHidden = false; $('#progress').classList.remove('hidden'); };
 $('#dl-pdf').onclick = () => state.lastResult && api.saveAs(state.lastResult.pdf, `${(state.lastResult.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
 $('#open-html').onclick = () => state.lastResult && api.open(state.lastResult.html);
 $('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
@@ -702,9 +758,16 @@ async function loadLibrary() {
     btn('Markdown', () => api.saveAs(it.markdown, 'notes.md'));
     btn('Remake', () => remake(it.folder), 'link');
     btn('Folder', () => api.show(it.html), 'link');
+    btn('Remove', () => removeItem(it.folder, 'these notes'), 'link danger-link');
     box.appendChild(card);
   }
   loadRecordings();
+}
+
+async function removeItem(folder, what) {
+  const r = await api.removeItem(folder, what);
+  if (r.ok) { toast('Moved to the Trash. You can bring it back from there.', 6000); loadLibrary(); }
+  else if (r.error) toast(r.error, 7000);
 }
 
 async function loadRecordings() {
@@ -717,28 +780,30 @@ async function loadRecordings() {
     card.className = 'note-card';
     const when = r.started ? new Date(r.started).toLocaleString() : '';
     const meta = [when, r.duration ? fmt(r.duration) : '', `${r.sizeMb} MB`].filter(Boolean).join(' · ');
-    card.innerHTML = `<div><h4>${esc(r.title)}${r.unfinished ? '<span class="tag">stopped early</span>' : ''}</h4>` +
+    const queued = state.queue.some((j) => j.inputs && j.inputs.includes(r.folder)) || (state.job && state.job.inputs && state.job.inputs.includes(r.folder));
+    const tag = queued ? '<span class="tag">notes on the way</span>'
+      : r.notesMade ? '<span class="tag ok">notes made</span>' : r.notesLater ? '<span class="tag">no notes yet</span>' : '';
+    card.innerHTML = `<div class="info"><h4>${esc(r.title)}${r.unfinished ? '<span class="tag">stopped early</span>' : ''}${tag}</h4>` +
       `<div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
     const actions = card.querySelector('.actions');
     const b1 = document.createElement('button');
-    b1.className = 'primary'; b1.textContent = 'Make notes';
-    b1.onclick = () => runNotes([r.folder], r.title);
+    b1.className = r.notesMade ? 'ghost' : 'primary'; b1.textContent = r.notesMade ? 'Make notes again' : 'Make notes';
+    b1.disabled = queued;
+    b1.onclick = () => { runNotes([r.folder], r.title); setTimeout(loadRecordings, 300); };
     const b2 = document.createElement('button');
     b2.className = 'link'; b2.textContent = 'Folder';
     b2.onclick = () => api.show(r.folder);
-    actions.append(b1, b2);
+    const b3 = document.createElement('button');
+    b3.className = 'link danger-link'; b3.textContent = 'Remove';
+    b3.disabled = queued;
+    b3.onclick = () => removeItem(r.folder, 'this recording');
+    actions.append(b1, b2, b3);
     box.appendChild(card);
   }
 }
 
-async function remake(folder) {
-  state.busy = true;
-  showProgress();
-  $('#prog-title').textContent = 'Writing the notes again with your current settings';
-  state.lastRun = null;
-  let r;
-  try { r = await api.remake(folder); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
-  finishRun(r);
+function remake(folder) {
+  queueJob({ kind: 'remake', folder });
 }
 
 let askFolder = null;

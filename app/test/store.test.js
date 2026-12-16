@@ -60,3 +60,31 @@ test('a broken recording file does not crash and still stops cleanly', async () 
   const out = await st.stopRecording({});
   assert.ok(out.dir);
 });
+
+test('only the app\'s own folders can be removed, never a running recording', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const store = new Store(() => root);
+  const live = store.startRecording('Live now', ['screen']);
+  assert.strictEqual(store.removable(live).ok, false);
+  await store.stopRecording({});
+  const r = store.removable(live);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.title, 'Live now');
+  assert.strictEqual(store.removable(root).ok, false);
+  assert.strictEqual(store.removable(path.join(root, 'recordings')).ok, false);
+  assert.strictEqual(store.removable(os.homedir()).ok, false);
+  assert.strictEqual(store.removable(path.join(live, '..', '..', '..')).ok, false);
+});
+
+test('a recording remembers when its notes were made', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const store = new Store(() => root);
+  const dir = store.startRecording('Later', ['screen']);
+  store.writeChunk('screen', new Uint8Array([1]).buffer);
+  await store.stopRecording({ later: true });
+  assert.strictEqual(store.recordings()[0].notesMade, false);
+  assert.strictEqual(store.recordings()[0].notesLater, true);
+  const notes = store.newFolder('notes', 'Later');
+  store.markNotesMade(dir, notes);
+  assert.strictEqual(store.recordings()[0].notesMade, true);
+});

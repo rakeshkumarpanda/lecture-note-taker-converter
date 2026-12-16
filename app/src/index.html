@@ -16,6 +16,7 @@
       <button class="tab" data-tab="library" role="tab">My notes</button>
       <button class="tab" data-tab="settings" role="tab">Settings</button>
     </nav>
+    <button id="job-chip" class="job-chip hidden" title="Show the notes being made"></button>
     <button id="tour-open" class="link small" title="A short tour of what the app can do">Take the tour</button>
     <div id="ai-badge" class="badge" title="Which AI will write your notes">Checking AI…</div>
   </header>
@@ -80,8 +81,8 @@
         </label>
         <ul id="bookmark-list" class="bookmarks"></ul>
         <div class="live-actions">
-          <button id="rec-stop" class="danger big">Stop and make notes</button>
-          <button id="rec-stop-only" class="link">Stop without notes</button>
+          <button id="rec-stop" class="danger big">Stop and make notes now</button>
+          <button id="rec-stop-only" class="ghost">Stop, make notes later</button>
         </div>
       </div>
     </section>
@@ -202,6 +203,7 @@
       </div>
       <div class="row">
         <button id="prog-retry" class="primary hidden">Try again</button>
+        <button id="prog-hide" class="ghost">Keep using the app</button>
         <button id="prog-cancel" class="link">Cancel</button>
         <button id="prog-close" class="link hidden">Close</button>
       </div>

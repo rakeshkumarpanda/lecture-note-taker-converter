@@ -663,7 +663,10 @@ ipcMain.on('rec:state', (_e, st) => {
 
 ipcMain.handle('notes:make', async (_e, { inputs, title }) => {
   try {
-    return { ok: true, result: await makeNotes(inputs, title) };
+    const result = await makeNotes(inputs, title);
+    // A recording remembers that its notes were made, for the "My notes" list.
+    for (const input of inputs) store.markNotesMade(input, result && result.outDir);
+    return { ok: true, result };
   } catch (e) {
     return { ok: false, error: e.message, code: e.code };
   }
@@ -689,6 +692,24 @@ ipcMain.handle('notes:ask', async (_e, folder, question) => {
   }
 });
 ipcMain.handle('recordings:list', () => store.recordings());
+// Removing notes or a recording moves its folder to the Trash (Recycle Bin on
+// Windows), so it can still be brought back.
+ipcMain.handle('item:remove', async (_e, folder, what) => {
+  const check = store.removable(folder);
+  if (!check.ok) return { ok: false, error: check.reason };
+  const r = await dialog.showMessageBox(win, {
+    type: 'warning', buttons: ['Move to Trash', 'Keep'], defaultId: 1, cancelId: 1,
+    message: `Remove ${what}?`,
+    detail: `"${check.title}" will be moved to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}. You can bring it back from there.`,
+  });
+  if (r.response !== 0) return { ok: false, cancelled: true };
+  try {
+    await shell.trashItem(folder);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: `Could not remove it: ${e.message}` };
+  }
+});
 ipcMain.handle('notes:cancel', () => { const a = cancelCapture(); const b = engine.cancel(); return a || b; });
 ipcMain.handle('notes:pdfAgain', async (_e, folder) => {
   const pdf = path.join(folder, 'notes.pdf');

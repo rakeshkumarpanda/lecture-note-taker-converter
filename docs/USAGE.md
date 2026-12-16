@@ -119,7 +119,19 @@ After you allow Screen Recording, quit the app and open it again.
      (Mac: **Cmd+Shift+M**).
 9. Press **Mark** or **Ctrl+Shift+B** (Mac: **Cmd+Shift+B**) at any moment that matters, for
    example an exam hint. These moments get extra depth in the notes.
-10. When the call ends, press **Stop and make notes**.
+10. When the call ends, press **Stop and make notes now**, or **Stop, make notes later** if
+    another session starts right away. You can start the next recording at once either way.
+
+### Back-to-back sessions
+
+Recording never waits for notes. While notes for one session are being made, you can start the
+next recording. Press **Keep using the app** to hide the progress window. A small label at the top
+shows how far the notes are and how many jobs are waiting. Notes jobs run one after another by
+themselves, at a lower priority so the recording keeps all the power it needs.
+
+Recordings you saved for later show **no notes yet** in **My notes**, under **Recordings**. Press
+**Make notes** on any of them whenever you like. **Remove** moves notes or a recording to the
+Trash (Recycle Bin on Windows), so you can still bring it back.
 11. Wait while the app turns speech into text, finds slides and writes the notes. A one hour
     lecture usually takes 10 to 30 minutes, depending on your computer and the AI.
 12. Press **Download PDF**.
@@ -162,7 +174,7 @@ Zoom recording, a video in a browser or a file in your own media player.
 3. Press **Start recording, then press play**, then play the video.
    Keep it visible on screen so slides are caught. You can turn the volume down. The app still
    hears the sound.
-4. When the video ends, press **Stop and make notes**.
+4. When the video ends, press **Stop and make notes now** (or **Stop, make notes later**).
 
 Your mic is never used in this mode.
 

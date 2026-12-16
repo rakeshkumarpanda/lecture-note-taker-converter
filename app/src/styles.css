@@ -148,3 +148,9 @@ pre.doctor { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; 
 .login-code label { display: flex; flex-direction: column; gap: .3rem; color: var(--text, #202124); }
 .login-code input { font-size: .85rem; padding: .35rem .45rem; }
 .login-code button { align-self: flex-start; }
+.job-chip { border: 0; border-radius: 999px; padding: .3rem .8rem; font-size: .8rem; font-weight: 600; cursor: pointer; margin-right: .6rem; }
+.job-chip.busy { background: #e8f0fe; color: var(--accent); }
+.job-chip.ok { background: #e6f4ea; color: var(--ok); }
+.job-chip.bad { background: #fce8e6; color: #c5221f; }
+.danger-link { color: #c5221f !important; }
+.tag.ok { background: #e6f4ea; color: var(--ok); }

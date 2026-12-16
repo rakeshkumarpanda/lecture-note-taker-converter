@@ -58,7 +58,7 @@ class Store {
     return true;
   }
 
-  async stopRecording({ bookmarks = [], micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting' } = {}) {
+  async stopRecording({ bookmarks = [], micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false } = {}) {
     const r = this.rec;
     if (!r) throw new Error('No recording is running.');
     // A stream that hit an error may never report that it closed, so stop waiting after 10 s.
@@ -86,6 +86,7 @@ class Store {
       micMode,
       mode,
       userNotes: notes,
+      notesLater: Boolean(later),
     };
     fs.writeFileSync(path.join(r.dir, 'session.json'), JSON.stringify(session, null, 2));
     this.rec = null;
@@ -128,6 +129,32 @@ class Store {
     return items.sort((a, b) => b.created - a.created);
   }
 
+  // Only folders the app made, and not the recording that is running now.
+  removable(folder) {
+    const real = path.resolve(String(folder || ''));
+    const inside = ['notes', 'recordings'].some((k) => {
+      const base = path.resolve(this.root, k) + path.sep;
+      return real.startsWith(base) && real.length > base.length && !real.slice(base.length).includes(path.sep);
+    });
+    if (!inside || !fs.existsSync(real)) return { ok: false, reason: 'This folder was not made by the app, so it is not removed.' };
+    if (this.rec && path.resolve(this.rec.dir) === real) return { ok: false, reason: 'This recording is still running. Stop it first.' };
+    let title = path.basename(real);
+    for (const f of ['meta.json', 'session.json']) {
+      try { title = JSON.parse(fs.readFileSync(path.join(real, f), 'utf8')).title || title; break; } catch (_) { /* next */ }
+    }
+    return { ok: true, title };
+  }
+
+  markNotesMade(folder, notesDir) {
+    const f = path.join(String(folder || ''), 'session.json');
+    if (!notesDir || !fs.existsSync(f)) return;
+    try {
+      const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+      s.notes = notesDir;
+      fs.writeFileSync(f, JSON.stringify(s, null, 2));
+    } catch (_) { /* not a recording */ }
+  }
+
   recordings() {
     const dir = path.join(this.root, 'recordings');
     if (!fs.existsSync(dir)) return [];
@@ -141,7 +168,8 @@ class Store {
         let size = 0;
         for (const file of fs.readdirSync(folder)) size += fs.statSync(path.join(folder, file)).size;
         out.push({ folder, name, title: s.title || name, started: s.started, duration: s.duration || null,
-          unfinished: Boolean(s.unfinished), sizeMb: Math.round(size / 1e5) / 10 });
+          unfinished: Boolean(s.unfinished), sizeMb: Math.round(size / 1e5) / 10,
+          notesMade: Boolean(s.notes && fs.existsSync(s.notes)), notesLater: Boolean(s.notesLater) });
       } catch (_) { /* skip */ }
     }
     return out.sort((a, b) => String(b.started).localeCompare(String(a.started)));

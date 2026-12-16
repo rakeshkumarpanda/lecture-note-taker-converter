@@ -210,6 +210,9 @@ class Engine {
     return new Promise((resolve, reject) => {
       const child = spawn(b.cmd, b.args, { cwd: b.cwd, env: b.env });
       this.child = child;
+      // Notes are made in the background at a lower priority, so a recording
+      // that runs at the same time keeps all the computer power it needs.
+      try { require('os').setPriority(child.pid, 10); } catch (_) { /* not allowed here */ }
       let last = null;
       let stderr = '';
       readline.createInterface({ input: child.stdout }).on('line', (line) => {
