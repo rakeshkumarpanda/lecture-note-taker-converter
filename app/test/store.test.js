@@ -88,3 +88,18 @@ test('a recording remembers when its notes were made', async () => {
   store.markNotesMade(dir, notes);
   assert.strictEqual(store.recordings()[0].notesMade, true);
 });
+
+test('a summary PDF older than the notes counts as not made', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const store = new Store(() => root);
+  const notes = path.join(root, 'notes.md');
+  const pdf = path.join(root, 'summary.pdf');
+  fs.writeFileSync(notes, 'x');
+  assert.strictEqual(store.sheetPdf(root, 'summary'), null);
+  fs.writeFileSync(pdf, 'x');
+  fs.utimesSync(notes, 100, 100);
+  fs.utimesSync(pdf, 200, 200);
+  assert.strictEqual(store.sheetPdf(root, 'summary'), pdf);
+  fs.utimesSync(notes, 300, 300);
+  assert.strictEqual(store.sheetPdf(root, 'summary'), null);
+});

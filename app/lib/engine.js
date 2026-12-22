@@ -189,7 +189,19 @@ class Engine {
   }
 
   ask(folder, question) {
-    const b = this._base(['ask', folder, question, '--json']);
+    return this._answer(['ask', folder, question, '--json']);
+  }
+
+  // kind is 'summary' or 'cheatsheet'. Writes <kind>.html in the notes folder.
+  sheet(folder, kind) {
+    const args = ['sheet', folder, kind, '--json'];
+    if (this.vendorDir) args.push('--vendor', this.vendorDir);
+    return this._answer(args);
+  }
+
+  // Short jobs that reply with one JSON line. They can run while notes are being made.
+  _answer(args) {
+    const b = this._base(args);
     const i = b.args.indexOf('--ffmpeg');
     if (i >= 0) b.args.splice(i, 2);
     return new Promise((resolve) => {

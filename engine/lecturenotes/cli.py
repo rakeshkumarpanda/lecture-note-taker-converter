@@ -93,6 +93,19 @@ def cmd_ask(args) -> int:
     return 0
 
 
+def cmd_sheet(args) -> int:
+    """Write the summary or the cheatsheet for a finished set of notes."""
+    from .study import CannotMake, make_sheet
+
+    try:
+        res = make_sheet(args.folder, args.kind, _settings(args), vendor_dir=args.vendor)
+    except (CannotMake, OSError) as exc:
+        print(json.dumps({"type": "error", "message": str(exc)}) if args.json else str(exc))
+        return 2
+    print(json.dumps({"type": "sheet", **res}) if args.json else str(Path(args.folder) / res["html"]))
+    return 0
+
+
 def cmd_doctor(args) -> int:
     from . import media, ocr, transcribe
 
@@ -163,6 +176,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("question")
     common(p)
     p.set_defaults(func=cmd_ask)
+
+    p = sub.add_parser("sheet", help="write a short summary or a cheatsheet from finished notes")
+    p.add_argument("folder")
+    p.add_argument("kind", choices=["summary", "cheatsheet"])
+    common(p)
+    p.set_defaults(func=cmd_sheet)
 
     p = sub.add_parser("doctor", help="check which parts are installed")
     p.add_argument("--settings")
