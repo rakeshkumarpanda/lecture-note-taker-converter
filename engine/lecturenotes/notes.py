@@ -6,6 +6,7 @@ from datetime import date
 from pathlib import Path
 
 from . import prompts
+from .doubts import Answer, DoubtAnswerer, summary
 from .llm import FallbackWriter, Request
 from .model import Material, Section, fmt_time
 from .progress import Progress
@@ -180,6 +181,11 @@ class NotesWriter:
             bodies.append(body)
             previous += [h.strip("# ").strip() for h in re.findall(r"^## .+$", body, re.M)]
 
+        answers: list[Answer] = []
+        if m.doubts:
+            self.p.step(f"Answering your {len(m.doubts)} question{'' if len(m.doubts) == 1 else 's'}", 85)
+            bodies, answers = DoubtAnswerer(self.w, self.out, self.s, self.p).answer(m, sections, bodies)
+
         title = m.title_hint or "Lecture notes"
         top, bottom = "", ""
         flashcards: list[tuple[str, str]] = []
@@ -211,14 +217,15 @@ class NotesWriter:
                         if q.strip() and a.strip():
                             flashcards.append((q.strip(), a.strip()))
 
-        md = self.assemble(title, m, top, bodies, bottom, ai_parts, total)
+        md = self.assemble(title, m, top, bodies, bottom, ai_parts, total, answers)
         if self.s.plain_english_pass:
             md = plain_english(md)
         return {"title": title, "markdown": md, "flashcards": flashcards, "ai_parts": ai_parts,
-                "ai_used": list(self.w.used)}
+                "ai_used": list(self.w.used), "doubts": len(answers),
+                "doubts_answered": sum(1 for a in answers if a.text)}
 
     def assemble(self, title: str, m: Material, top: str, bodies: list[str], bottom: str,
-                 ai_parts: int, total: int) -> str:
+                 ai_parts: int, total: int, answers: list[Answer] | None = None) -> str:
         meta = [f"Made on {date.today():%d %B %Y}"]
         if m.duration:
             meta.append(f"recording length {fmt_time(m.duration)}")
@@ -243,6 +250,7 @@ class NotesWriter:
             out += ["## Moments you marked", ""]
             out += [f"- {fmt_time(b.time)}: {b.label}" for b in m.bookmarks]
             out.append("")
+        out += summary(answers or [])
         for b in bodies:
             out += [b, ""]
         if bottom:

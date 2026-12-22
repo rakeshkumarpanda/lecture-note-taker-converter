@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   startRecording: (title, kinds) => ipcRenderer.invoke('rec:start', { title, kinds }),
   writeChunk: (kind, buf) => ipcRenderer.invoke('rec:chunk', kind, buf),
   stopRecording: (info) => ipcRenderer.invoke('rec:stop', info),
+  saveDoubts: (list) => ipcRenderer.invoke('rec:doubts', list),
   abortRecording: () => ipcRenderer.invoke('rec:abort'),
 
   makeNotes: (inputs, title) => ipcRenderer.invoke('notes:make', { inputs, title }),
@@ -35,6 +36,10 @@ contextBridge.exposeInMainWorld('api', {
   pathOf: (file) => webUtils.getPathForFile(file),
 
   miniAction: (a) => ipcRenderer.send('mini:action', a),
+  miniQuestion: (q) => ipcRenderer.send('mini:question', q),
+  miniAskOpen: (open) => ipcRenderer.send('mini:ask-open', open),
+  onOpenAsk: (fn) => ipcRenderer.on('mini:open-ask', () => fn()),
+  onBarQuestion: (fn) => ipcRenderer.on('bar:question', (_e, q) => fn(q)),
   pushState: (st) => ipcRenderer.send('rec:state', st),
   onRecState: (fn) => ipcRenderer.on('rec:state', (_e, st) => fn(st)),
 

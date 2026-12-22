@@ -15,6 +15,7 @@ and what comes next.
 | Side talk near the user | Mic is kept apart from the meeting sound. Automatic mode keeps only what you say to the meeting |
 | Unmuting twice (meeting and app) | Automatic voice capture: unmute only in the meeting. A floating bar and tray switch give manual control |
 | The user's own answers in class | Notes show "My answer", honest feedback and the full answer |
+| Doubts are forgotten by the end of class | Type questions while recording. The notes answer each one under its topic and say if the lecture covered it |
 | Important moments get lost in long lectures | Bookmark hotkey, and marked moments get extra depth |
 | No AI on the computer | Notes are still made from the transcript, slides and questions |
 | Lectures in other languages | Spoken language detection and notes in any language |

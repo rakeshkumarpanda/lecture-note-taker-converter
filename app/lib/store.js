@@ -58,7 +58,24 @@ class Store {
     return true;
   }
 
-  async stopRecording({ bookmarks = [], micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false } = {}) {
+  // Questions typed during the recording, written at once so a crash keeps them.
+  saveDoubts(list) {
+    const r = this.rec;
+    if (!r) return false;
+    r.doubts = (Array.isArray(list) ? list : [])
+      .map((d) => ({ time: Math.max(0, Number(d && d.time) || 0), text: String((d && d.text) || '').trim() }))
+      .filter((d) => d.text);
+    const f = path.join(r.dir, 'session.json');
+    try {
+      const session = { ...JSON.parse(fs.readFileSync(f, 'utf8')), doubts: r.doubts };
+      // Written beside the old file and swapped in, so the file is never half written.
+      fs.writeFileSync(`${f}.tmp`, JSON.stringify(session, null, 2));
+      fs.renameSync(`${f}.tmp`, f);
+      return true;
+    } catch (_) { return false; }
+  }
+
+  async stopRecording({ bookmarks = [], doubts = null, micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false } = {}) {
     const r = this.rec;
     if (!r) throw new Error('No recording is running.');
     // A stream that hit an error may never report that it closed, so stop waiting after 10 s.
@@ -82,6 +99,7 @@ class Store {
       duration: (Date.now() - r.started) / 1000,
       files,
       bookmarks,
+      doubts: doubts || r.doubts || [],
       voiceSpans,
       micMode,
       mode,

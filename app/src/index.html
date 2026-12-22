@@ -73,6 +73,16 @@
                 Also <kbd class="hk-mic"></kbd> or the floating bar at the top of your screen.</span></span>
           </label>
         </div>
+        <div id="doubt-box" class="doubt-box">
+          <label for="doubt-text"><strong>Your questions <span id="doubt-count"></span></strong></label>
+          <span class="muted small">Type a doubt as soon as you have it. The notes answer each one under the right topic.
+            Also <kbd class="hk-ask"></kbd> or <b>Ask</b> on the floating bar.</span>
+          <div class="inline">
+            <input id="doubt-text" type="text" placeholder="For example: Why do we need a base case here?" autocomplete="off">
+            <button id="doubt-add" class="ghost">Add</button>
+          </div>
+          <ul id="doubt-list" class="doubt-list"></ul>
+        </div>
         <div class="live-actions">
           <button id="bookmark" class="ghost">Mark this moment <kbd class="hk-bm"></kbd></button>
         </div>
@@ -263,6 +273,7 @@
   <div id="toast" class="toast hidden"></div>
   <script src="recorder.js"></script>
   <script src="renderer.js"></script>
+  <script src="doubts.js"></script>
   <script src="tour.js"></script>
 </body>
 </html>

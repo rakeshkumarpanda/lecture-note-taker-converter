@@ -19,7 +19,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import media, ocr, slides as slides_mod, transcribe as tr, voice
+from . import doubts, media, ocr, slides as slides_mod, transcribe as tr, voice
 from .config import Settings
 from .model import Bookmark, Material, Segment, Slide, fmt_time
 from .progress import Progress
@@ -161,6 +161,7 @@ class Ingestor:
         self.p.step(f"Reading recording '{info.get('title') or folder.name}'")
         for b in info.get("bookmarks", []):
             self.m.bookmarks.append(Bookmark(float(b.get("time", 0)), b.get("label") or "Marked as important"))
+        self.m.doubts.extend(doubts.parse(info.get("doubts")))
         files = info.get("files", {})
         meeting = folder / files.get("meeting", "meeting.webm")
         mic = folder / files.get("mic", "mic.webm")
