@@ -5,7 +5,7 @@ from PyInstaller.utils.hooks import collect_all
 
 datas, binaries, hiddenimports = [], [], ["lecturenotes"]
 for pkg in ("yt_dlp", "yt_dlp_ejs", "faster_whisper", "ctranslate2", "onnxruntime", "tokenizers", "av", "pptx", "docx", "pymupdf",
-            "mdit_py_plugins", "markdown_it"):
+            "mdit_py_plugins", "markdown_it", "ziamath", "ziafont", "latex2mathml"):
     try:
         d, b, h = collect_all(pkg)
         datas += d

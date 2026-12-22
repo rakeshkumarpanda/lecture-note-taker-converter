@@ -110,12 +110,14 @@ class Store {
       try {
         const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
         const pdf = path.join(folder, 'notes.pdf');
+        const deck = path.join(folder, 'slides.pptx');
         items.push({
           folder,
           name,
           title: meta.title,
           created: fs.statSync(metaFile).mtimeMs,
           pdf: fs.existsSync(pdf) ? pdf : null,
+          deck: fs.existsSync(deck) ? deck : null,
           html: path.join(folder, meta.html || 'notes.html'),
           markdown: path.join(folder, 'notes.md'),
           flashcards: meta.flashcards ? path.join(folder, meta.flashcards) : null,

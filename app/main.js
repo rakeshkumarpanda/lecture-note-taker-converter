@@ -136,7 +136,24 @@ function closeMiniBar() {
   miniBar = null;
 }
 
-async function makeNotes(inputs, title) {
+// Slides come after the notes, so a problem here never costs the user their notes.
+async function addSlides(outDir, onEvent) {
+  try {
+    const done = await engine.slides(outDir, onEvent);
+    return { deck: path.join(outDir, done.deck), deckSlides: done.deck_slides, deckAi: done.deck_ai };
+  } catch (e) {
+    const why = e.message === 'Cancelled' ? 'The slides were cancelled.' : `The slides could not be made (${e.message}).`;
+    onEvent({ type: 'warning', message: `${why} The notes are ready. To make slides from them, press Make slides in My notes.` });
+    return {};
+  }
+}
+
+async function makeNotes(inputs, title, slides = false) {
+  // With slides, the notes fill the first part of the progress bar and the slides the rest.
+  const share = slides ? 0.7 : 1;
+  const scaled = (from, part) => (ev) => send('engine:event',
+    typeof ev.percent === 'number' ? { ...ev, percent: from + ev.percent * part } : ev);
+  const toWindow = scaled(0, share);
   await refreshProxy();
   const outDir = store.newFolder('notes', title);
   send('engine:event', { type: 'step', message: 'Starting', percent: 0, outDir });
@@ -144,7 +161,7 @@ async function makeNotes(inputs, title) {
   const needs = [];
   const onEvent = (ev) => {
     if (ev.type === 'need' && ev.what === 'playback' && ev.url) needs.push(ev.url);
-    send('engine:event', ev);
+    toWindow(ev);
   };
   let done;
   let firstError = null;
@@ -171,15 +188,17 @@ async function makeNotes(inputs, title) {
     }
     if (replaced.some((x, i) => x !== inputs[i])) {
       send('engine:event', { type: 'step', message: 'Making the notes from the played video', percent: 5 });
-      done = await engine.run(replaced, outDir, (ev) => send('engine:event', ev));
+      done = await engine.run(replaced, outDir, toWindow);
     } else if (firstError) {
       throw firstError;
     }
   }
-  send('engine:event', { type: 'step', message: 'Making the PDF', percent: 97 });
+  toWindow({ type: 'step', message: 'Making the PDF', percent: 97 });
   const pdf = await makePdf(outDir);
+  const deck = slides ? await addSlides(outDir, scaled(70, 0.3)) : {};
   const result = {
     ...done,
+    ...deck,
     outDir,
     pdf,
     html: path.join(outDir, 'notes.html'),
@@ -333,7 +352,7 @@ function runSmokeTest() {
       };
       await wait(1500);
       await shot('1-record');
-      await js("document.querySelector('#consent').click(); document.querySelector('#rec-title').value = 'Smoke test';");
+      await js("document.querySelector('#consent').click(); document.querySelector('#rec-slides').click(); document.querySelector('#rec-title').value = 'Smoke test';");
       const mode = process.env.LNC_SMOKE_MIC || 'hotkey';
       await js(`document.querySelector('input[name=mic][value=${mode}]').click()`);
       await js("document.querySelector('#rec-start').click()");
@@ -374,6 +393,11 @@ function runSmokeTest() {
       console.log(`SMOKE title=${title} step=${step}\n${log}`);
       const lib = store.library();
       let ok = title === 'Your notes are ready' && lib.length && lib[0].pdf && fs.existsSync(lib[0].pdf);
+      // Teaching slides came with the notes, and can be made again from My notes.
+      const withNotes = await js("!document.querySelector('#dl-deck').classList.contains('hidden')") && Boolean(lib[0] && lib[0].deck);
+      const slides = lib[0] ? await js(`api.makeSlides(${JSON.stringify(lib[0].folder)})`) : {};
+      console.log(`SMOKE slides with notes=${withNotes} again=${slides.ok} count=${slides.result && slides.result.deckSlides} ${slides.error || ''}`);
+      ok = ok && withNotes && slides.ok && fs.existsSync(slides.result.deck) && Boolean(store.library()[0].deck);
       // Library, recordings list and "Ask about these notes"
       await js("document.querySelector('#prog-close').click(); document.querySelector('[data-tab=library]').click()");
       await wait(1500);
@@ -661,9 +685,9 @@ ipcMain.on('rec:state', (_e, st) => {
   if (changed && store && store.rec) setTrayRecording(true);
 });
 
-ipcMain.handle('notes:make', async (_e, { inputs, title }) => {
+ipcMain.handle('notes:make', async (_e, { inputs, title, slides }) => {
   try {
-    const result = await makeNotes(inputs, title);
+    const result = await makeNotes(inputs, title, Boolean(slides));
     // A recording remembers that its notes were made, for the "My notes" list.
     for (const input of inputs) store.markNotesMade(input, result && result.outDir);
     return { ok: true, result };
@@ -679,6 +703,18 @@ ipcMain.handle('notes:remake', async (_e, folder) => {
     const pdf = await makePdf(folder);
     return { ok: true, result: { ...done, outDir: folder, pdf, html: path.join(folder, 'notes.html'),
       flashcardsPath: done.flashcards ? path.join(folder, done.flashcards) : null } };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+});
+ipcMain.handle('notes:slides', async (_e, folder) => {
+  try {
+    await refreshProxy();
+    await engine.prepare();
+    const done = await engine.slides(folder, (ev) => send('engine:event', ev));
+    const deck = path.join(folder, done.deck);
+    notify('Your slides are ready', done.title || 'Lecture slides');
+    return { ok: true, result: { title: done.title, outDir: folder, deck, deckSlides: done.deck_slides, deckAi: done.deck_ai } };
   } catch (e) {
     return { ok: false, error: e.message, code: e.code };
   }

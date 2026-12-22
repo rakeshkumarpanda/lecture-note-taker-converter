@@ -27,7 +27,7 @@
     {
       tab: 'library', target: '#library', title: 'Use your notes later',
       body: `<p>Every PDF and recording is kept here. <b>Ask</b> a question about a lecture, <b>Remake</b> the notes with another
-        AI or depth, <b>Search</b> all notes, and download <b>flashcards</b> for Anki or Quizlet.</p>`,
+        AI or depth, press <b>Make slides</b> for animated PowerPoint slides to teach or learn from, <b>Search</b> all notes, and download <b>flashcards</b> for Anki or Quizlet.</p>`,
     },
     {
       tab: 'settings', target: '#ai-cards', title: 'Choose the AI, model and effort',

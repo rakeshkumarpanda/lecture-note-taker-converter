@@ -250,3 +250,137 @@ NOTES
 TRANSCRIPT (may be cut)
 {transcript[:40000]}
 """
+
+
+# ---------------------------------------------------------------- teaching slides
+SLIDE_FORMAT = """Answer only with slides in this exact plain format. Each slide starts with a line "=== kind". After it comes one
+"name: value" per line. Parts inside a line are separated by " :: ". No other text before, between or after the slides.
+
+=== section
+title: The topic, in a few words
+text: One or two sentences on what this topic is and why it matters
+
+=== concept
+title: The one message of this slide, as a short statement
+point: Short name (1 to 5 words) :: One or two full sentences that explain it
+point: Short name :: One or two full sentences
+image: assets/slide_003.png
+remember: The one line to take away
+
+=== diagram
+title: How the parts connect
+node: a :: Name of the box :: What happens here, in at most 12 words
+node: b :: Is the value found? :: At most 12 words
+edge: a -> b :: short label, or leave the label out
+
+=== formula
+title: What the formula says
+math: c^2 = a^2 + b^2
+text: What it means in words
+symbol: $c$ :: what it stands for, with its unit if it has one
+
+=== steps
+title: Worked example, proof or method
+problem: The full problem, with all the numbers
+step: What we do and why, in one sentence :: 3^2 + 4^2 = 25
+step: A step that needs no formula
+final: The answer
+
+=== code
+title: What the code does
+```python
+def f(x):
+    return x + 1
+```
+explain: 1 :: What line 1 does and why
+explain: 2-3 :: What lines 2 to 3 do and why
+
+=== compare
+title: How they differ
+columns: Feature :: First thing :: Second thing
+row: Speed :: Fast :: Slow
+
+=== question
+title: Asked in class
+question: The question
+answer: The full answer, in two to five sentences
+
+EVERY kind except "section" also takes these lines, which go into the speaker notes under the slide:
+say: The full explanation, 80 to 180 words, as a good teacher would say it aloud while clicking through the slide, in the
+  same order as the slide. It must be complete enough for a student who missed the class to understand the slide alone.
+example: A concrete everyday or numeric example, different from the one on the slide
+mistake: A mistake students often make here, and how to avoid it
+ask: A quick question to ask the class :: its answer"""
+
+SLIDE_RULES = """How to build good teaching slides:
+- One idea on each slide. Go from simple to hard. Never use an idea before a slide has explained it.
+- Each point, box, step, symbol, row and explanation appears on its own click, in the order you write it. Write them in
+  the order a teacher explains them.
+- Pick the kind that shows the idea best. Use "diagram" for any process, flow, cause, hierarchy or decision (3 to 8 boxes,
+  end a decision box with a question mark). Use "steps" for every worked problem, proof and derivation. Use "formula" for
+  each key formula, with every symbol explained. Use "compare" when two to four things are set side by side.
+- A "concept" slide has 2 to 5 points. Do not put many concept slides in a row when another kind fits.
+- Keep what is on the slide short. The long explanation goes in "say".
+- Use a lecture picture ("image:") only when it shows something words cannot: a drawing, a graph, a board, a screen. Use
+  only paths that appear in the notes, each at most once. Do not use pictures of the speaker or of plain text.
+- Turn questions that were asked in class into "question" slides titled "Asked in class".
+- Keep every fact, number, formula and result exactly as in the notes. Do not add facts you are not sure of.
+- Maths on a "math:" line, or after " :: " on a "step:" line, is LaTeX without dollar signs, one equation on a line, no
+  aligned blocks. Maths inside a sentence goes between single dollar signs and stays short, such as $x^2$.
+- Code has at most 18 lines on a slide. Cut longer code into parts. Count the lines from 1 on each slide."""
+
+
+def _slide_language(notes_language: str) -> str:
+    if not notes_language or notes_language.lower() == "english":
+        return ""
+    return (f"Write every value in {notes_language}, keeping the same plain style. Keep the slide kinds and the names before "
+            "the colon in English.\n")
+
+
+def slides_prompt(notes_part: str, number: int, total: int, title: str, depth: str, notes_language: str, custom: str) -> str:
+    amount = {"quick": "2 to 4", "standard": "4 to 7"}.get(depth, "6 to 12")
+    extra = f"Extra instructions from the user:\n{custom.strip()}\n" if custom.strip() else ""
+    return f"""You are an excellent professor making slides to teach from. A professor will explain each slide click by click, and
+a student will also study the same slides alone.
+
+{PLAIN_ENGLISH}
+
+{SLIDE_FORMAT}
+
+{SLIDE_RULES}
+
+{_slide_language(notes_language)}{extra}Below are the finished study notes for part {number} of {total} of the lecture '{title}'. Start each main topic ("## " heading)
+with one "section" slide, then write {amount} slides for it. Cover every key idea, formula, worked problem, code sample and class
+question in the notes. From the practice problems, use one per topic as a "steps" slide.
+
+NOTES
+{notes_part}
+
+Now write the slides for this part."""
+
+
+def slides_ends_prompt(title: str, topics: str, around: dict[str, str], notes_language: str) -> str:
+    extra = "\n\n".join(f"{k.upper()}\n{v[:6000]}" for k, v in around.items() if k in ("overview", "self-test quiz", "formula sheet"))
+    return f"""You are an excellent professor making slides to teach from. The slides for each topic of the lecture '{title}' are
+done. Write the opening and the closing.
+
+{PLAIN_ENGLISH}
+
+{SLIDE_FORMAT}
+
+{SLIDE_RULES}
+
+{_slide_language(notes_language)}Write exactly these, in this order:
+1. A "concept" slide with what students will be able to do after this lecture (3 to 5 points).
+2. A "concept" slide with what they need to know first, each point with a one-sentence reminder.
+3. A "diagram" slide that shows how the topics connect.
+4. A "section" slide for the recap.
+5. A "concept" slide with the most important ideas of the lecture.
+6. Three to five "question" slides that check real understanding, from easy to hard, titled "Check yourself".
+
+TOPICS OF THE LECTURE
+{topics}
+
+{extra}
+
+Now write the slides."""

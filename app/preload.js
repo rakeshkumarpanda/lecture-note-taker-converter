@@ -15,7 +15,8 @@ contextBridge.exposeInMainWorld('api', {
   stopRecording: (info) => ipcRenderer.invoke('rec:stop', info),
   abortRecording: () => ipcRenderer.invoke('rec:abort'),
 
-  makeNotes: (inputs, title) => ipcRenderer.invoke('notes:make', { inputs, title }),
+  makeNotes: (inputs, title, slides) => ipcRenderer.invoke('notes:make', { inputs, title, slides }),
+  makeSlides: (folder) => ipcRenderer.invoke('notes:slides', folder),
   cancelNotes: () => ipcRenderer.invoke('notes:cancel'),
   pdfAgain: (folder) => ipcRenderer.invoke('notes:pdfAgain', folder),
   library: (query) => ipcRenderer.invoke('library:list', query),

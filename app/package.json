@@ -1,7 +1,7 @@
 {
   "name": "lecture-notes-converter",
   "productName": "Lecture Notes Converter",
-  "version": "0.2.9",
+  "version": "0.5.0",
   "description": "Record any class or meeting and turn it into deep, plain-English study notes.",
   "main": "main.js",
   "license": "MIT",

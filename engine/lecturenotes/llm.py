@@ -369,6 +369,8 @@ class MockBackend(Backend):
     def generate(self, req: Request) -> str:
         self.calls.append(req)
         p = req.prompt
+        if "making slides to teach from" in p:
+            return self._slides(p)
         if "TITLE:" in p and "Write the parts that go around those notes" in p:
             return ("TITLE: Test Lecture\n\n## Overview\n\n- The lecture covers a test topic.\n\n"
                     "## Concept map\n\n```mermaid\nflowchart LR\n  A[\"Idea\"] --> B[\"Result\"]\n```\n\n"
@@ -395,6 +397,21 @@ class MockBackend(Backend):
                 "### Code\n\n```python\nprint('hello')\n```\n\n"
                 "### Practice problems\n\n1. Find c when a = 3 and b = 4.\n\n<details><summary>Show solution</summary>\n\n"
                 "$c = \\sqrt{9 + 16} = 5$\n\n</details>\n")
+
+    @staticmethod
+    def _slides(p: str) -> str:
+        if "Write the opening and the closing" in p:
+            return ("=== concept\ntitle: What you will be able to do\npoint: Explain :: Say what energy is.\n\n"
+                    "=== section\ntitle: Recap\n\n=== question\ntitle: Check yourself\nquestion: What is energy?\n"
+                    "answer: The ability to do work.\n")
+        import re
+        head = re.search(r"NOTES\n## (.+)", p)
+        img = re.search(r"\]\((assets/[^)]+)\)", p)
+        return (f"=== section\ntitle: {head.group(1) if head else 'Topic'}\ntext: What this is about.\n\n"
+                "=== concept\ntitle: The main idea\npoint: Idea :: We utilize simple words.\npoint: Reason :: It is clear.\n"
+                + (f"image: {img.group(1)}\n" if img else "") + "say: Start with the idea.\n\n"
+                "=== formula\ntitle: The formula\nmath: a^2 + b^2 = c^2\nsymbol: $c$ :: the longest side\n\n"
+                "=== diagram\ntitle: The flow\nnode: a :: Start\nnode: b :: Is x > 0?\nedge: a -> b\n")
 
 
 # ---------------------------------------------------------------- helpers

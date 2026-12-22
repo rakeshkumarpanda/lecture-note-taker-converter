@@ -51,6 +51,8 @@
         </div>
         <label class="consent"><input id="consent" type="checkbox">
           <span id="consent-text">Everyone on this call knows it is being recorded, or I have the right to record it.</span></label>
+        <label class="check"><input id="rec-slides" type="checkbox" class="want-slides">
+          <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
         <button id="rec-start" class="primary big" disabled>Start recording</button>
         <p id="rec-hint" class="muted small"></p>
       </div>
@@ -100,6 +102,8 @@
       </label>
       <ul id="file-list" class="file-list"></ul>
       <label class="field">Name (optional)<input id="files-title" type="text"></label>
+      <label class="check"><input id="files-slides" type="checkbox" class="want-slides">
+          <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
       <button id="files-go" class="primary big" disabled>Make notes</button>
     </section>
 
@@ -196,6 +200,8 @@
         <p id="prog-summary"></p>
         <div class="row">
           <button id="dl-pdf" class="primary big">Download PDF</button>
+          <button id="dl-deck" class="primary big hidden">Download slides</button>
+          <button id="open-deck" class="ghost hidden">Open slides</button>
           <button id="open-html" class="ghost">Open notes</button>
           <button id="dl-cards" class="ghost hidden">Download flashcards</button>
           <button id="open-folder" class="ghost">Show folder</button>
