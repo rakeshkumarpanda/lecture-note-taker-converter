@@ -43,6 +43,7 @@ def cmd_process(args) -> int:
 
 def cmd_rebuild(args) -> int:
     """Write the notes again from the transcript and slides already saved in a notes folder."""
+    from . import doubts
     from .pipeline import run
 
     out = Path(args.folder)
@@ -57,7 +58,7 @@ def cmd_rebuild(args) -> int:
     inputs += [str(tmp / p.name) for p in slides]
     try:
         shutil.rmtree(out / "assets", ignore_errors=True)
-        run(inputs, out, s, prog, vendor_dir=args.vendor)
+        run(inputs, out, s, prog, vendor_dir=args.vendor, doubts=doubts.load(out))
     except Exception as exc:
         prog.error(f"{type(exc).__name__}: {exc}")
         return 1

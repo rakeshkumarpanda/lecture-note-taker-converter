@@ -405,6 +405,8 @@ SLIDE_RULES = """How to build good teaching slides:
 - Use a lecture picture ("image:") only when it shows something words cannot: a drawing, a graph, a board, a screen. Use
   only paths that appear in the notes, each at most once. Do not use pictures of the speaker or of plain text.
 - Turn questions that were asked in class into "question" slides titled "Asked in class".
+- Turn each question under "Your questions answered" into a "question" slide titled "A question to clear up". When the
+  notes say its answer is not covered, or only partly covered, in the lecture, say so at the start of "say".
 - Keep every fact, number, formula and result exactly as in the notes. Do not add facts you are not sure of.
 - Maths on a "math:" line, or after " :: " on a "step:" line, is LaTeX without dollar signs, one equation on a line, no
   aligned blocks. Maths inside a sentence goes between single dollar signs and stays short, such as $x^2$.

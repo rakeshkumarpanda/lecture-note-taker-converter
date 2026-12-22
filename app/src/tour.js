@@ -14,10 +14,12 @@
         <p>Keep the lecture visible on screen. The app only sees what is on screen.</p>`,
     },
     {
-      tab: 'record', target: '#mic-options', title: 'Your own voice',
+      tab: 'record', target: '#mic-options', title: 'Your own voice and questions',
       body: `<p><b>Automatic</b> keeps what you say to the class when you ask or answer, and drops side talk.</p>
         <p>While recording, <kbd class="hk-mic"></kbd> switches your voice on or off, and <kbd class="hk-bm"></kbd> marks an
-        important moment, such as an exam hint.</p>`,
+        important moment, such as an exam hint.</p>
+        <p>Have a doubt? Press <b>Ask</b> on the floating bar or <kbd class="hk-ask"></kbd> and type it. Your notes answer it
+        under the right topic.</p>`,
     },
     {
       tab: 'files', target: '#drop', title: 'Make notes from files and links',
@@ -74,6 +76,7 @@
     const mod = window.__platform === 'darwin' ? 'Cmd' : 'Ctrl';
     $('#tour-body').querySelectorAll('.hk-mic').forEach((k) => { k.textContent = `${mod}+Shift+M`; });
     $('#tour-body').querySelectorAll('.hk-bm').forEach((k) => { k.textContent = `${mod}+Shift+B`; });
+    $('#tour-body').querySelectorAll('.hk-ask').forEach((k) => { k.textContent = `${mod}+Shift+D`; });
     $('#tour-back').disabled = i === 0;
     $('#tour-next').textContent = i === STEPS.length - 1 ? 'Finish' : 'Next';
     // Wait a moment for the tab to show before highlighting inside it.

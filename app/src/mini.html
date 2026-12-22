@@ -16,10 +16,15 @@
       <span id="mic-label" class="label">My voice: OFF</span>
     </label>
     <span class="meter" aria-hidden="true"><span id="lvl"></span></span>
+    <button id="ask" title="Add a question for your notes (Ctrl/Cmd+Shift+D)" aria-expanded="false">Ask</button>
     <button id="mark" title="Mark this moment (Ctrl/Cmd+Shift+B)">Mark</button>
     <button id="stop" class="stop" title="Stop and make notes">Stop</button>
     <button id="show" class="ghost" title="Open the app window">&#9634;</button>
   </div>
+  <form id="ask-row" class="ask-row hidden">
+    <input id="ask-text" type="text" placeholder="Type your doubt, then press Enter" aria-label="Your question" autocomplete="off">
+    <button type="submit">Add</button>
+  </form>
   <script src="mini.js"></script>
 </body>
 </html>

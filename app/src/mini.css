@@ -1,6 +1,6 @@
 html, body { margin: 0; height: 100%; background: #202124; color: #fff; overflow: hidden;
   font: 13px/1 "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; user-select: none; }
-.bar { height: 100%; display: flex; align-items: center; gap: 10px; padding: 0 12px; -webkit-app-region: drag; }
+.bar { height: 64px; display: flex; align-items: center; gap: 10px; padding: 0 12px; -webkit-app-region: drag; }
 .bar button, .bar label { -webkit-app-region: no-drag; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: #ea4335; animation: p 1.2s infinite; flex: none; }
 @keyframes p { 50% { opacity: .3; } }
@@ -21,3 +21,9 @@ button:hover { background: #5f6368; }
 .stop { background: #d93025; }
 .stop:hover { background: #ea4335; }
 .ghost { background: none; color: #bdc1c6; padding: 7px 6px; }
+#ask { min-width: 68px; white-space: nowrap; }
+.ask-row { display: flex; gap: 8px; padding: 0 12px 12px; }
+.ask-row.hidden { display: none; }
+.ask-row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 6px; border: 1px solid #5f6368;
+  background: #303134; color: #fff; user-select: text; }
+.ask-row input:focus { outline: 2px solid #8ab4f8; outline-offset: 0; }

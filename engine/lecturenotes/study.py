@@ -43,8 +43,9 @@ KINDS = {
 }
 
 # Parts of the notes that do not help a short sheet.
-_SKIP_TOPICS = ("appendix", "contents", "self-test quiz", "where to go next", "concept map")
-_SKIP_PARTS = ("practice problems", "further reading", "diagrams", "related topics not covered")
+_SKIP_TOPICS = ("appendix", "contents", "self-test quiz", "where to go next", "concept map", "your questions")
+_SKIP_PARTS = ("practice problems", "further reading", "diagrams", "related topics not covered",
+               "your questions answered")
 
 
 class CannotMake(RuntimeError):

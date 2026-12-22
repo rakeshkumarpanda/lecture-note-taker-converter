@@ -35,6 +35,13 @@ class Bookmark:
 
 
 @dataclass
+class Doubt:
+    """A question the user typed while recording."""
+    time: float                      # seconds into the recording when they started typing
+    text: str
+
+
+@dataclass
 class QAPair:
     question: Segment
     answer: list[Segment] = field(default_factory=list)
@@ -51,6 +58,7 @@ class Material:
     slides: list[Slide] = field(default_factory=list)
     documents: list[tuple[str, str]] = field(default_factory=list)  # (name, text)
     bookmarks: list[Bookmark] = field(default_factory=list)
+    doubts: list[Doubt] = field(default_factory=list)
     title_hint: str = ""
     warnings: list[str] = field(default_factory=list)
 

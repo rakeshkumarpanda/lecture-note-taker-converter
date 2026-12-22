@@ -223,3 +223,21 @@ def test_maths_as_picture_and_as_text():
     assert plain("It costs $5 and $6 today") == "It costs $5 and $6 today"
     runs = rich("**bold** and `code` and $a_1$")
     assert runs[0].bold and any(r.code for r in runs) and runs[-1].level == -1
+
+
+def test_the_users_own_questions_become_slides(folder):
+    from lecturenotes.doubts import Answer, DoubtAnswerer, summary
+    from lecturenotes.model import Doubt
+
+    asked = [Answer(1, Doubt(12, "Why is a < b here?"), 0, "Right triangles", "no", "Because c is longest.\n\nMore detail."),
+             Answer(2, Doubt(40, "Can c be zero?"), 0, "Right triangles")]
+    block = "\n\n".join(DoubtAnswerer._block(None, a, []) for a in asked)
+    notes = ("# Triangles\n\n" + "\n".join(summary(asked)) + "\n## Right triangles\n\n### Key ideas\n\n- One idea here.\n\n"
+             "### Your questions answered\n\n" + block + "\n\n### Section summary\n\n- The recap.\n")
+    parts, _, _ = cut_notes(notes, 14000)
+    assert len(parts) == 1 and parts[0].startswith("## Right triangles") and "<a id" not in parts[0]
+    got = basic_slides(parts[0], folder)
+    own = [s for s in got if s["type"] == "question"]
+    assert [(s["question"], s["answer"]) for s in own] == [("Why is a < b here?", "Because c is longest.")]
+    assert own[0]["say"].startswith("Not covered in the lecture.") and "More detail." in own[0]["say"]
+    assert got[-1]["title"] == "Section summary"

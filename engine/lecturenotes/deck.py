@@ -224,9 +224,11 @@ def cut_notes(md: str, limit: int) -> tuple[list[str], str, dict[str, str]]:
     """Returns (parts for the AI, date line, the overview, glossary and other parts around the topics)."""
     around: dict[str, str] = {}
     topics: list[str] = []
+    md = re.sub(r'<a id="[^"]*"></a>\s*', "", md)
     for head, body in split_heads(md):
         low = head.lower()
-        if not head or low.startswith(_SKIP):
+        # "Your questions" is only a list of links. The answers sit under the topics.
+        if not head or low.startswith(_SKIP) or low == "your questions":
             continue
         name = next((a for a in _AROUND if low.startswith(a)), "")
         if name and name not in around:
@@ -259,6 +261,22 @@ def cut_notes(md: str, limit: int) -> tuple[list[str], str, dict[str, str]]:
 
 
 # ---------------------------------------------------------------- slides without AI
+def _own_questions(text: str) -> list[dict]:
+    """The questions the user typed while recording. One that has no answer yet gets no slide."""
+    out = []
+    for piece in re.split(r"^\*\*You asked at [\d:]+:\*\*", text, flags=re.M)[1:]:
+        question, _, answer = piece.strip().partition("\n")
+        m = re.match(r"\s*> (\*\*.+?)\n\s*\n(.+)", answer, re.S)
+        if not m or m.group(1).startswith("**Not answered yet"):
+            continue
+        source, full = m.group(1).replace("**", ""), m.group(2).strip()
+        question = re.sub(r"\\([\\`*_\[\]<>#|~&])", r"\1", question)
+        first = full.split("\n\n")[0]
+        out.append({"type": "question", "title": "A question to clear up", "question": question,
+                    "answer": first[:900], "say": f"{source}\n\n{full}"})
+    return out
+
+
 def basic_slides(part: str, base: Path) -> list[dict]:
     """Plain slides taken straight from the notes, for when no AI can plan them."""
     raw: list[dict] = []
@@ -270,6 +288,9 @@ def basic_slides(part: str, base: Path) -> list[dict]:
         for sub, text in subs:
             low = sub.lower()
             if low.startswith("what was said"):
+                continue
+            if low.startswith("your questions answered"):
+                raw += _own_questions(text)
                 continue
             title = sub or head
             asked = re.findall(r"\*\*(?:[^*]*asked|Question):\*\*\s*(.+?)\s*\n+\*\*(?:Teacher said|Answer given|My answer):\*\*\s*(.+?)"
