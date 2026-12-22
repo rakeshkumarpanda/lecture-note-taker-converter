@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   library: (query) => ipcRenderer.invoke('library:list', query),
   recordings: () => ipcRenderer.invoke('recordings:list'),
   remake: (folder) => ipcRenderer.invoke('notes:remake', folder),
+  sheet: (folder, kind) => ipcRenderer.invoke('notes:sheet', folder, kind),
   ask: (folder, q) => ipcRenderer.invoke('notes:ask', folder, q),
 
   saveAs: (src, name) => ipcRenderer.invoke('file:saveAs', src, name),

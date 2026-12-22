@@ -28,12 +28,22 @@ FORMAT = """Output format (Markdown only, no preamble, no closing remarks):
   line after <summary> and before </details>.
 - Tables are allowed when they help compare things."""
 
+RECAP_RULES = """  Three to seven short bullets a student can read in under a minute to revise this whole topic: the main
+  ideas, the formulas to remember (short ones, inline as $x^2$), and the one mistake to avoid. Each bullet must
+  make sense on its own. No new facts, no pictures, no diagrams, no code blocks."""
+
+RECAP_PART = """### Section summary
+  Always include this one, as the very last part of every main topic. Write this heading in English exactly
+  as shown, even when the notes are in another language.
+""" + RECAP_RULES
+
 SECTION_PARTS = {
     "quick": """For each main topic, include:
 ### Key ideas
 ### Formulas and code (only if the lecture had any)
 ### Questions from the lecture (only if any were asked)
-### Practice problems (one problem with a full solution)""",
+### Practice problems (one problem with a full solution)
+""" + RECAP_PART,
     "standard": """For each main topic, include these parts, leaving out a part only when it truly has nothing:
 ### Key ideas
 ### How and why it works
@@ -44,7 +54,8 @@ SECTION_PARTS = {
 ### Worked problems
 ### Practice problems (two problems with full solutions)
 ### Words and side topics
-### Related topics not covered in class""",
+### Related topics not covered in class
+""" + RECAP_PART,
     "deep": """For each main topic, include these parts, leaving out a part only when it truly has nothing:
 ### Key ideas
   Short, punchy bullets. Break down the deepest and hardest ideas. Show how and why things work.
@@ -77,7 +88,8 @@ SECTION_PARTS = {
   Topics closely tied to this one that the lecture skipped, with deeper insight that makes the area clear.
 ### Further reading
   Two to four trusted, real sources (well-known textbooks with chapter, official documentation, Wikipedia,
-  Khan Academy, MIT OpenCourseWare and similar). Give a link only when you are sure it exists.""",
+  Khan Academy, MIT OpenCourseWare and similar). Give a link only when you are sure it exists.
+""" + RECAP_PART,
 }
 
 
@@ -167,6 +179,75 @@ def section_prompt(section: Section, total: int, title: str, previous_topics: li
     parts.append("")
     parts.append("Now write the notes for this part.")
     return "\n".join(parts)
+
+
+def recap_prompt(notes_md: str, topics: list[str]) -> str:
+    """Asks for section summaries the first answer left out."""
+    names = "\n".join(f"## {t}" for t in topics)
+    return f"""Write a short summary for some topics in the study notes below.
+
+{PLAIN_ENGLISH}
+
+For each topic listed here, write its heading line exactly as given, then its summary:
+{names}
+
+What a summary holds:
+{RECAP_RULES}
+
+Use the same language as the notes. Output only those headings and their bullets, in Markdown.
+
+NOTES TO SUM UP
+{notes_md}
+"""
+
+
+SHEET_PARTS = {
+    "summary": """Write a SUMMARY of the whole lecture, for a student who wants to revise it in ten minutes.
+- Start with "## The lecture in short": three or four sentences on what it was about and why it matters.
+- Then one "## " heading for each main topic, in the order of the lecture. Join small topics that belong together.
+  Under each: the main ideas and how they work, as short bullets or short paragraphs, plus the formulas that matter
+  with every symbol explained, and the teacher's answer to any important question from class.
+- End with "## What to remember": five to eight bullets.
+- Do not include long proofs, practice problems, long code or reading lists.""",
+    "cheatsheet": """Write a CHEATSHEET for the whole lecture, to glance at just before an exam.
+- Use "## " headings for groups of facts that belong together. Cover every main topic.
+- Pack it with what a student must recall: formulas with a few words on each symbol, definitions in one line, rules,
+  conditions, steps of a method in order, key code syntax (a few lines at most), values to know, and common mistakes.
+- Very short bullets and small tables of two or three columns. No full paragraphs, no stories, no introduction.
+- It is printed in two narrow columns, so keep formulas and code lines short. Split a long formula over lines.""",
+}
+
+
+def sheet_prompt(kind: str, title: str, notes: str, words: int, custom: str) -> str:
+    extra = f"\nExtra instructions from the user:\n{custom.strip()}\n" if custom.strip() else ""
+    return f"""{ROLE}
+
+{PLAIN_ENGLISH}
+
+{SHEET_PARTS[kind]}
+
+Length: at most {words} words in total. This is a firm limit, because the sheet must fit on a few printed pages.
+Give each topic a fair share of that space. Write less when there is less to say.
+
+Output format: Markdown only, no preamble, no closing remarks, no title line. Maths inline as $x^2$, or on its own
+lines between $$ and $$. No pictures, no diagrams and no HTML. Write in the same language as the notes.
+Use only what is in the notes. Do not add new topics.
+{extra}
+LECTURE: {title}
+
+NOTES TO WORK FROM
+{notes}
+"""
+
+
+def shorten_prompt(sheet_md: str, words: int) -> str:
+    return f"""This study sheet is too long to fit on its printed pages. Make it at most {words} words in total.
+Keep every "## " topic. Keep the most important facts and formulas, and drop repeats, side remarks and lesser details.
+Keep the same language and the same Markdown format. Return only the shorter sheet.
+
+SHEET TO SHORTEN
+{sheet_md}
+"""
 
 
 def wrapup_prompt(title_hint: str, section_digest: str, depth: str, notes_language: str) -> str:

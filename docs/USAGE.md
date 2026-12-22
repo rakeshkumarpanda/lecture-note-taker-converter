@@ -209,12 +209,22 @@ a handout.
 Open **My notes** to:
 
 - **Download PDF** again
+- **Summary**: a separate PDF of the whole lecture, 5 pages at most
+- **Cheatsheet**: a separate PDF with the formulas, definitions, steps and common mistakes, 3 pages at most
 - **Ask** a question about the lecture. The answer uses the notes and transcript first, and is
   saved in `questions_and_answers.md`
 - Download the **Markdown** file to edit the notes
 - **Remake** the notes with new settings, for example a different depth or language, without
   listening to the recording again
 - Search all your notes by any word
+
+The summary and the cheatsheet are written by your AI the first time you press the button, which can
+take a few minutes. After that they open at once. They are extra files, so your full notes stay as
+they are. After a **Remake** they are written again from the new notes. Without an AI they are put
+together from the section summaries already in the notes.
+
+Every topic in the full notes ends with a green **Section summary** box for quick revision. Notes
+made with an older version of the app get these boxes when you press **Remake**.
 
 Every recording is listed under **Recordings**, even if the app closed early. Press **Make notes**
 to try again at any time.
