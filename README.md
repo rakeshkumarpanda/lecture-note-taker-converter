@@ -16,6 +16,7 @@ switch lets you control it by hand too.
 - Diagrams and decision trees
 - Code samples
 - Every question asked in class: what the student asked, what the teacher said, and a fuller answer
+- Your own doubts, typed while you listen, each answered under the topic it belongs to
 - Every worked problem solved again in small steps
 - New practice problems with full solutions
 - Side terms and related topics the lecture skipped

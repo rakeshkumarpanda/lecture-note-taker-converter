@@ -386,6 +386,12 @@ class MockBackend(Backend):
         if p.startswith("You are a careful professor checking study notes"):
             body = p.split("NOTES TO CHECK\n", 1)[1].strip()
             return body.replace("Idea from part", "Checked idea from part")
+        if "STUDENT QUESTIONS\n" in p:
+            import re
+            listed = p.split("\nTOPICS\n", 1)[1].split("\nSTUDENT QUESTIONS\n")
+            topic = listed[0].strip().split("\n")[0].lstrip("- ")
+            return "\n\n".join(f"=== ANSWER {n} ===\nTOPIC: {topic}\nCOVERED: no\nThe answer to question {n} is $c$."
+                               for n in re.findall(r"^QUESTION (\d+) ", listed[1], re.M))
         if "QUESTION\n" in p and "Answer the student's question" in p:
             return "## Answer\n\nThe answer uses $a^2 + b^2 = c^2$. See **Topic 1**."
         if "flashcards" in p:

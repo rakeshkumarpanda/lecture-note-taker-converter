@@ -14,7 +14,7 @@ const { htmlToPdf, countPages } = require('./lib/pdf');
 const { captureLink, cancelCapture } = require('./lib/playback');
 const { Tools, TOOLS } = require('./lib/tools');
 
-const HOTKEYS = { mic: 'CommandOrControl+Shift+M', bookmark: 'CommandOrControl+Shift+B' };
+const HOTKEYS = { mic: 'CommandOrControl+Shift+M', bookmark: 'CommandOrControl+Shift+B', question: 'CommandOrControl+Shift+D' };
 
 let win = null;
 let tray = null;
@@ -79,11 +79,26 @@ function notify(title, body) {
 function registerHotkeys() {
   globalShortcut.register(HOTKEYS.mic, () => send('hotkey', 'mic'));
   globalShortcut.register(HOTKEYS.bookmark, () => send('hotkey', 'bookmark'));
+  globalShortcut.register(HOTKEYS.question, askQuestion);
 }
 
 function unregisterHotkeys() {
   globalShortcut.unregister(HOTKEYS.mic);
   globalShortcut.unregister(HOTKEYS.bookmark);
+  globalShortcut.unregister(HOTKEYS.question);
+}
+
+// Opens the question box on the floating bar, or in the main window when there is no bar.
+function askQuestion() {
+  if (miniBar && !miniBar.isDestroyed()) {
+    miniBar.show();
+    miniBar.focus();
+    miniBar.webContents.send('mini:open-ask');
+  } else if (win) {
+    win.show();
+    win.focus();
+    send('hotkey', 'question');
+  }
 }
 
 let micOnState = false;
@@ -97,6 +112,7 @@ function setTrayRecording(on) {
     { label: 'Show window', click: () => { if (win) { win.show(); win.focus(); } } },
     ...(on ? [
       { label: 'Capture my voice (Ctrl/Cmd+Shift+M)', type: 'checkbox', checked: micOnState, click: () => send('hotkey', 'mic') },
+      { label: 'Add a question (Ctrl/Cmd+Shift+D)', click: askQuestion },
       { label: 'Mark this moment (Ctrl/Cmd+Shift+B)', click: () => send('hotkey', 'bookmark') },
       { label: 'Stop and make notes', click: () => send('hotkey', 'stop') },
     ] : []),
@@ -107,12 +123,12 @@ function setTrayRecording(on) {
 
 // A small bar that floats above the meeting window, so the voice switch is
 // always one click away without leaving the call.
+const BAR = { width: 520, height: 64, askHeight: 112 };
 function openMiniBar() {
   if (miniBar && !miniBar.isDestroyed()) return;
   const { screen } = require('electron');
   const area = screen.getPrimaryDisplay().workArea;
-  const width = 430;
-  const height = 64;
+  const { width, height } = BAR;
   miniBar = new BrowserWindow({
     width, height,
     x: Math.round(area.x + (area.width - width) / 2),
@@ -121,6 +137,8 @@ function openMiniBar() {
     alwaysOnTop: true, skipTaskbar: true, transparent: false, hasShadow: true, focusable: true,
     backgroundColor: '#202124',
     title: 'Lecture Notes recording bar',
+    // On a Mac a panel can take typing without bringing the whole app in front of the call.
+    ...(process.platform === 'darwin' ? { type: 'panel' } : {}),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: false },
   });
   miniBar.setAlwaysOnTop(true, 'screen-saver');
@@ -360,6 +378,25 @@ function runSmokeTest() {
       await wait(1000);
       await wait(2500);
       await js("document.querySelector('#bookmark').click()");
+      // Questions: one from the main window, one from the bar, one left in the bar when Stop is pressed.
+      await js(`(() => { const b = document.querySelector('#doubt-text'); b.value = 'Why is a < b here?';
+        b.dispatchEvent(new Event('input')); document.querySelector('#doubt-add').click(); })()`);
+      const bar = miniBar ? (code) => miniBar.webContents.executeJavaScript(code, true) : null;
+      if (bar) {
+        askQuestion();
+        await wait(400);
+        const typed = (text) => `(() => { const b = document.getElementById('ask-text'); b.value = '${text}'; b.dispatchEvent(new Event('input')); })()`;
+        await bar(typed('What if the list is empty?'));
+        if (process.env.LNC_SCREENSHOTS) {
+          fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, '2c-ask.png'), (await miniBar.webContents.capturePage()).toPNG());
+        }
+        await bar("document.getElementById('ask-row').requestSubmit()");
+        await wait(1500);
+        console.log(`SMOKE ask button="${await bar("document.getElementById('ask').textContent")}" bar height=${miniBar.getSize()[1]}`);
+        await bar(typed('Still typing this one'));
+        await wait(200);
+      }
+      await shot('2d-questions');
       await wait(2000);
       await js("document.querySelector('#rec-stop').click()");
       for (let i = 0; i < 480; i++) {
@@ -394,6 +431,10 @@ function runSmokeTest() {
       ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer'
         && Array.isArray(sess.voiceSpans) && sess.voiceSpans.length === 1 && sess.voiceSpans[0].end > sess.voiceSpans[0].start
         && Boolean(sess.files && sess.files.mic);
+      const md = lib[0] ? fs.readFileSync(lib[0].markdown, 'utf8') : '';
+      console.log(`SMOKE doubts=${JSON.stringify(sess.doubts)}`);
+      ok = ok && sess.doubts.length === (bar ? 3 : 1) && sess.doubts.every((d) => d.time > 0)
+        && md.includes('## Your questions') && md.includes(`my-question-${sess.doubts.length}`);
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -653,11 +694,20 @@ ipcMain.handle('rec:stop', async (_e, info) => {
   setTrayRecording(false);
   return store.stopRecording(info || {});
 });
+ipcMain.handle('rec:doubts', (_e, list) => store.saveDoubts(list));
 ipcMain.handle('rec:abort', () => { unregisterHotkeys(); store.abortRecording(); closeMiniBar(); setTrayRecording(false); return true; });
 // The mini bar asks the main window to act (the recorder lives there).
 ipcMain.on('mini:action', (_e, action) => {
   if (['mic', 'bookmark', 'stop', 'mic-on', 'mic-off'].includes(action)) send('hotkey', action);
   if (action === 'show' && win) { win.show(); win.focus(); }
+});
+ipcMain.on('mini:question', (_e, q) => send('bar:question', q));
+ipcMain.on('mini:ask-open', (_e, open) => {
+  if (!miniBar || miniBar.isDestroyed()) return;
+  const [x, y] = miniBar.getPosition();
+  miniBar.setBounds({ x, y, width: BAR.width, height: open ? BAR.askHeight : BAR.height });
+  // Give the keyboard back to the meeting window. A Mac panel never took the app's focus.
+  if (!open && process.platform !== 'darwin') miniBar.blur();
 });
 // The main window reports recording state; the mini bar and tray follow it.
 ipcMain.on('rec:state', (_e, st) => {

@@ -112,15 +112,35 @@ After you allow Screen Recording, quit the app and open it again.
 6. Tick the box that confirms everyone knows the call is recorded.
 7. Press **Start recording**. You can minimise the window. Recording continues in the background.
 8. A small bar floats at the top of your screen while you record. It shows the time, a
-   **My voice** switch, **Mark** and **Stop**. It stays above Zoom, Teams and Meet, and it is
+   **My voice** switch, **Ask**, **Mark** and **Stop**. It stays above Zoom, Teams and Meet, and it is
    left out of the screen recording so it never covers a slide.
    - Flip **My voice** on to keep everything you say for a while, in any mode.
    - The same switch is in the app window, in the tray menu, and on **Ctrl+Shift+M**
      (Mac: **Cmd+Shift+M**).
 9. Press **Mark** or **Ctrl+Shift+B** (Mac: **Cmd+Shift+B**) at any moment that matters, for
    example an exam hint. These moments get extra depth in the notes.
+   Have a doubt? Press **Ask** or **Ctrl+Shift+D** (Mac: **Cmd+Shift+D**), type it and press
+   Enter. See "Ask your doubts while you listen" below.
 10. When the call ends, press **Stop and make notes now**, or **Stop, make notes later** if
     another session starts right away. You can start the next recording at once either way.
+
+### Ask your doubts while you listen
+
+Type a question the moment you have it, so you do not forget it. Use **Ask** on the floating bar,
+**Ctrl+Shift+D** (Mac: **Cmd+Shift+D**), or the **Your questions** box in the app window. Add as many
+as you like. In the app window you can reword or remove them until you press Stop. Each question
+is saved at once with the time you started typing it. Nobody in the call sees it.
+
+When the notes are made, the AI answers every question. It uses the time, the slide on screen and
+what the teacher said, even if the teacher explained it later. In the PDF:
+
+- **Your questions**, near the top, lists them all with a link to each answer.
+- Each answer sits under the topic it belongs to, in **Your questions answered**.
+- A line on each answer says whether the lecture covered it. When it did not, the answer comes
+  from the AI's own knowledge, so check it with your teacher or a textbook.
+
+**Remake** answers the questions again. If no AI is available, the notes keep your questions with
+what was said at that time.
 
 ### Back-to-back sessions
 

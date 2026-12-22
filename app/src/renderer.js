@@ -7,6 +7,7 @@ const state = {
   sourceId: null,
   recorder: null,
   bookmarks: [],
+  doubts: [],
   timer: null,
   voiceSpans: [],
   files: [],
@@ -450,7 +451,7 @@ let lastMicLevel = 0;
 function pushState() {
   const rec = state.recorder;
   api.pushState(rec
-    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), elapsed: rec.elapsed(), micLevel: lastMicLevel }
+    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
     : { recording: false, micOn: false, hasMic: false, elapsed: 0, micLevel: 0 });
 }
 
@@ -487,6 +488,7 @@ async function startRecording() {
     state.recorder = rec;
     rec.hasMic = r.hasMic;
     state.bookmarks = [];
+    window.doubts.reset();
     state.voiceSpans = rec.micOn ? [{ start: 0, end: null }] : [];
     $('#bookmark-list').innerHTML = '';
     $('#rec-setup').classList.add('hidden');
@@ -519,9 +521,10 @@ async function stopRecording(makeNotes) {
   clearInterval(state.timer);
   const end = rec.elapsed();
   for (const sp of state.voiceSpans) if (sp.end === null) sp.end = end;
+  const doubts = window.doubts.finish(end);
   await rec.stop();
   pushState();
-  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes });
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, doubts, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes });
   $('#rec-live').classList.add('hidden');
   $('#rec-setup').classList.remove('hidden');
   if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
@@ -553,6 +556,7 @@ api.onHotkey((k) => {
   if (k === 'mic-on') setMic(true);
   if (k === 'mic-off') setMic(false);
   if (k === 'bookmark') addBookmark();
+  if (k === 'question') window.doubts.focus();
   if (k === 'stop') stopRecording(true);
 });
 
@@ -711,6 +715,7 @@ function finishRun(r) {
   const parts = [];
   if (res.slides) parts.push(plural(res.slides, 'slide'));
   if (res.questions) parts.push(`${res.questions} questions from class`);
+  if (res.doubts) parts.push(`${res.doubts_answered} of your ${plural(res.doubts, 'question')} answered`);
   if (res.duration) parts.push(`${fmt(res.duration)} of speech`);
   const who = res.ai_used && res.ai_used.length ? `Written by ${res.ai_used.join(' and ')}.` : 'No AI was used, so these are basic notes.';
   $('#prog-summary').textContent = `${parts.join(', ')}. ${who}`;
@@ -921,6 +926,7 @@ document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('
   const mod = state.info.platform === 'darwin' ? 'Cmd' : 'Ctrl';
   $$('.hk-mic').forEach((k) => { k.textContent = `${mod}+Shift+M`; });
   $$('.hk-bm').forEach((k) => { k.textContent = `${mod}+Shift+B`; });
+  $$('.hk-ask').forEach((k) => { k.textContent = `${mod}+Shift+D`; });
   await loadSettings();
   loadSources();
   refreshBadge();

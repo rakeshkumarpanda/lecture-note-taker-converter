@@ -6,10 +6,10 @@ import json
 import shutil
 from pathlib import Path
 
-from . import llm
+from . import doubts as doubts_mod, llm
 from .config import Settings
 from .ingest import ingest
-from .model import fmt_time
+from .model import Doubt, fmt_time
 from .notes import NotesWriter
 from .progress import Progress
 from .qa import find_qa
@@ -19,7 +19,7 @@ from .segment import make_sections
 
 def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Progress,
         vendor_dir: str | Path | None = None, backend_override: llm.Backend | None = None,
-        keep_work: bool = False) -> dict:
+        keep_work: bool = False, doubts: list[Doubt] | None = None) -> dict:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -27,6 +27,9 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
     material = ingest(inputs, out, settings, progress)
     if not (material.segments or material.slides or material.documents):
         raise SystemExit("Nothing could be read from the inputs. The reasons are listed above.")
+
+    material.doubts.extend(doubts or [])
+    doubts_mod.save(material.doubts, out)
 
     progress.step("Finding questions and answers", 48)
     qa = find_qa(material.segments)
@@ -75,6 +78,8 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
         "parts": len(sections),
         "slides": len(material.slides),
         "questions": len(qa),
+        "doubts": result["doubts"],
+        "doubts_answered": result["doubts_answered"],
         "duration": material.duration,
         "warnings": material.warnings,
     }
