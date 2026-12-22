@@ -25,6 +25,7 @@ const DEFAULTS = {
   micMode: 'auto',              // auto, hotkey, always, off
   includeTranscript: true,
   boardCapture: true,           // also save full boards (handwriting, drawn diagrams)
+  makeSlides: false,            // also make teaching slides with every new set of notes
   customInstructions: '',
   apiKeyEnc: '',
   geminiKeyEnc: '',

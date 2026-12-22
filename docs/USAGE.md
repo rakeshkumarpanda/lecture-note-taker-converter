@@ -233,6 +233,7 @@ Open **My notes** to:
 - **Cheatsheet**: a separate PDF with the formulas, definitions, steps and common mistakes, 3 pages at most
 - **Ask** a question about the lecture. The answer uses the notes and transcript first, and is
   saved in `questions_and_answers.md`
+- **Make slides**, then **Open slides** or **Download slides** (see 6b)
 - Download the **Markdown** file to edit the notes
 - **Remake** the notes with new settings, for example a different depth or language, without
   listening to the recording again
@@ -248,6 +249,31 @@ made with an older version of the app get these boxes when you press **Remake**.
 
 Every recording is listed under **Recordings**, even if the app closed early. Press **Make notes**
 to try again at any time.
+
+## 6b. Teaching slides with animations
+
+The app can turn any lecture into a PowerPoint file, whatever it came from: a live class, a video
+playing on your computer, a YouTube link or files. The slides are made from the finished notes, so
+this also works for lectures you recorded earlier.
+
+- **With new notes:** tick "Also make teaching slides" on the Record or From files screen. The app
+  remembers your choice.
+- **For notes you already have:** open **My notes** and press **Make slides**.
+
+What is in the slides:
+
+- Each click shows the next step: diagrams grow box by box, formulas explain one symbol at a time,
+  worked problems open one step at a time, and code marks the lines being explained
+- Lecture pictures, comparison tables, questions asked in class, a recap and a word list
+- Under every slide, the speaker notes hold the full explanation, an example, a common mistake and a
+  question to ask the class. A teacher can read from them, and a student can learn from them alone
+
+Press F5 in PowerPoint to start. To read the explanations while studying, choose View, Notes Page.
+You can change any text, colour or box. The file also opens in Keynote, Google Slides and the free
+LibreOffice, where some animations can look a little different.
+
+Making slides uses more of your AI plan. Without an AI, the app still makes basic slides
+from the main points. **Make slides again** keeps your last file as `slides_previous.pptx`.
 
 ## Settings
 

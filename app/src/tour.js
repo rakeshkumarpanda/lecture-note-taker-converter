@@ -28,7 +28,8 @@
     },
     {
       tab: 'library', target: '#library', title: 'Use your notes later',
-      body: `<p>Every PDF and recording is kept here. Get a short <b>Summary</b> or a <b>Cheatsheet</b> PDF, <b>Ask</b> a question about a lecture, <b>Remake</b> the notes with another
+      body: `<p>Every PDF and recording is kept here. Get a short <b>Summary</b> or a <b>Cheatsheet</b> PDF, or press <b>Make slides</b>
+        for animated PowerPoint slides to teach or learn from. <b>Ask</b> a question about a lecture, <b>Remake</b> the notes with another
         AI or depth, <b>Search</b> all notes, and download <b>flashcards</b> for Anki or Quizlet.</p>`,
     },
     {

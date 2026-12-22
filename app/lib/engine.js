@@ -188,6 +188,11 @@ class Engine {
     return this._stream(args, onEvent);
   }
 
+  // Animated teaching slides (PowerPoint) from a finished notes folder.
+  slides(folder, onEvent) {
+    return this._stream(['slides', folder, '--json'], onEvent);
+  }
+
   ask(folder, question) {
     return this._answer(['ask', folder, question, '--json']);
   }

@@ -23,6 +23,7 @@ switch lets you control it by hand too.
 - Overview, concept map, formula sheet, glossary and a self-test quiz
 - Trusted links for further study
 - Flashcards you can import into Anki or Quizlet
+- Teaching slides (PowerPoint) with click by click animations and a full explanation in the speaker notes
 - A short summary at the end of every section, in a green box, for quick revision
 
 Two more PDFs can be made from any finished notes: a **summary** of the whole lecture (5 pages at
@@ -72,6 +73,7 @@ The engine also works on its own from the command line:
 
 ```bash
 .venv/bin/lecturenotes process lecture.mp4 slides.pdf -o my_notes
+.venv/bin/lecturenotes slides my_notes      # animated PowerPoint slides
 .venv/bin/lecturenotes ask my_notes "Why does the proof need the right angle?"
 .venv/bin/lecturenotes sheet my_notes summary       # or cheatsheet
 .venv/bin/lecturenotes doctor

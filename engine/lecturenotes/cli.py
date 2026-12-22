@@ -4,6 +4,7 @@ Examples:
   lecturenotes process lecture.mp4 slides.pdf -o notes_out
   lecturenotes process ~/LectureNotes/recordings/2026-12-13_1030 -o out --json
   lecturenotes rebuild notes_out              # write the notes again from the saved transcript
+  lecturenotes slides notes_out               # make animated PowerPoint slides from finished notes
   lecturenotes doctor                         # show which parts are installed
 """
 from __future__ import annotations
@@ -63,6 +64,22 @@ def cmd_rebuild(args) -> int:
         return 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    return 0
+
+
+def cmd_slides(args) -> int:
+    """Make animated teaching slides (PowerPoint) from a finished notes folder."""
+    from .deck import make_deck
+
+    prog = Progress(json_mode=args.json)
+    try:
+        make_deck(args.folder, _settings(args), prog)
+    except SystemExit as exc:
+        prog.error(str(exc))
+        return 2
+    except Exception as exc:  # pragma: no cover - reported to the app
+        prog.error(f"{type(exc).__name__}: {exc}")
+        return 1
     return 0
 
 
@@ -171,6 +188,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("folder")
     common(p)
     p.set_defaults(func=cmd_rebuild)
+
+    p = sub.add_parser("slides", help="make animated PowerPoint slides from a finished notes folder")
+    p.add_argument("folder")
+    common(p)
+    p.set_defaults(func=cmd_slides)
 
     p = sub.add_parser("ask", help="ask a question about finished notes")
     p.add_argument("folder")
