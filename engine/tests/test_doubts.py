@@ -143,3 +143,13 @@ def test_section_summary_stays_last_in_its_topic():
     assert got.index("BLOCK") < got.index("### Section summary") and got.count("BLOCK") == 1
     got = doubts.insert_under(md, "unknown", "BLOCK")
     assert got.index("## B") < got.index("BLOCK") < got.rindex("### Section summary")
+
+
+def test_summary_and_cheatsheet_leave_out_the_users_questions(tmp_path):
+    from lecturenotes.study import KINDS, source_text
+
+    _, md, _, _ = make(tmp_path, [{"time": 5, "text": "Why plates?"}], {1: "TOPIC: Stacks\nCOVERED: no\nOutside fact."})
+    assert "Outside fact." in md
+    for kind in KINDS.values():
+        text = source_text(md, kind)
+        assert "Last in, first out." in text and "Outside fact." not in text and "Why plates?" not in text

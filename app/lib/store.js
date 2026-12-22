@@ -147,6 +147,15 @@ class Store {
     return items.sort((a, b) => b.created - a.created);
   }
 
+  // The summary or cheatsheet PDF, if it was made after the notes were last written.
+  // After a Remake the old one no longer matches, so it counts as not made.
+  sheetPdf(folder, kind) {
+    const pdf = path.join(folder, `${kind}.pdf`);
+    try {
+      return fs.statSync(pdf).mtimeMs >= fs.statSync(path.join(folder, 'notes.md')).mtimeMs ? pdf : null;
+    } catch (_) { return null; }
+  }
+
   // Only folders the app made, and not the recording that is running now.
   removable(folder) {
     const real = path.resolve(String(folder || ''));

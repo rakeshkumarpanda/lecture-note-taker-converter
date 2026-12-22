@@ -19,6 +19,12 @@ CDN = {
     "mermaid_js": "https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js",
 }
 
+LOCAL = {
+    "katex_css": "vendor/katex/katex.min.css",
+    "katex_js": "vendor/katex/katex.min.js",
+    "mermaid_js": "vendor/mermaid.min.js",
+}
+
 CSS = r"""
 :root { --ink:#1d1d1f; --muted:#5f6368; --line:#dadce0; --accent:#1a73e8; --soft:#f3f6fb; }
 * { box-sizing: border-box; }
@@ -55,20 +61,78 @@ summary { cursor: pointer; font-weight: 600; color: #174ea6; }
 nav.toc { background: var(--soft); border-radius: 8px; padding: .8rem 1.2rem; margin: 1rem 0 1.6rem; }
 nav.toc h2 { border: 0; margin: 0 0 .4rem; font-size: 1.1rem; }
 nav.toc ol { margin: 0; padding-left: 1.2rem; columns: 2; column-gap: 2rem; }
+.recap { background: #eef7f0; border-left: 4px solid #188038; border-radius: 4px; padding: .6rem 1rem; margin: 1.4rem 0; }
+.recap h3 { margin: 0 0 .3rem; color: #137333; }
+.recap ul { margin: 0; }
 .math-error { color: #b3261e; font-family: monospace; }
 @media print {
   body { padding: 0; max-width: none; }
   a { color: var(--ink); }
+  body[data-sheet] .math.block { overflow: visible; }
   details > summary { list-style: none; }
 }
 """
 
+# The one-look sheets made from the notes. Smaller text and less space than the notes.
+SHEET_CSS = {
+    "summary": r"""
+html { font-size: 14px; }
+body { line-height: 1.45; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.2rem; margin: 1.1rem 0 .35rem; }
+h3 { margin: .8rem 0 .2rem; }
+p { margin: .4rem 0; }
+.meta { margin-bottom: .8rem; }
+ul, ol { margin: .3rem 0; }
+""",
+    "cheatsheet": r"""
+html { font-size: 11.5px; }
+body { line-height: 1.35; }
+h1 { font-size: 1.6rem; }
+h2 { font-size: 1.1rem; margin: .8rem 0 .3rem; padding: .15rem .5rem; border: 0; border-radius: 3px;
+     background: #e8f0fe; color: #174ea6; }
+h3 { font-size: 1rem; margin: .5rem 0 .15rem; }
+p { margin: .25rem 0; }
+.meta { margin-bottom: .6rem; }
+ul, ol { margin: .2rem 0; padding-left: 1.1rem; }
+li { margin: .08rem 0; }
+table { margin: .4rem 0; }
+th, td { padding: .15rem .35rem; overflow-wrap: anywhere; }
+pre { padding: .35rem .5rem; margin: .35rem 0; }
+.math.block { margin: .3rem 0; }
+.cols { columns: 2; column-gap: 1.6rem; column-rule: 1px solid var(--line); }
+.cols > h2:first-child { margin-top: 0; }
+""",
+}
+
 SCRIPT = r"""
 (function () {
-  function done() { window.__notesReady = true; document.body.setAttribute('data-ready', '1'); }
+  function markReady() { window.__notesReady = true; document.body.setAttribute('data-ready', '1'); }
+  // Make formulas that are wider than their column smaller. The maths fonts must be
+  // loaded first, because they change the width.
+  function fitFormulas() {
+    document.querySelectorAll('.math').forEach(function (el) {
+      var block = el.classList.contains('block');
+      var room = (block ? el : el.parentElement).clientWidth;
+      var wide = block ? el.scrollWidth : 0;
+      el.querySelectorAll('.katex-html .base').forEach(function (b) { wide = Math.max(wide, b.offsetWidth); });
+      if (room && wide > room) el.style.fontSize = Math.floor(97 * room / wide) + '%';
+    });
+  }
+  function done() {
+    if (!sheet || !document.fonts) { markReady(); return; }
+    document.body.offsetWidth;  // lay the page out, so the fonts it needs start loading
+    document.fonts.ready.then(fitFormulas).then(markReady, markReady);
+  }
   // Open every solution so the PDF shows them. The HTML view can close them again.
   if (location.search.indexOf('print=1') >= 0) {
     document.querySelectorAll('details').forEach(function (d) { d.open = true; });
+  }
+  // Sheets are measured at the width of the printed page, so wide formulas can be made to fit.
+  var sheet = document.body.hasAttribute('data-sheet');
+  if (sheet && location.search.indexOf('print=1') >= 0) {
+    document.body.style.width = '670px';
+    document.body.style.padding = '0';
   }
   try {
     if (window.katex) {
@@ -96,7 +160,7 @@ SCRIPT = r"""
       Promise.all(jobs).then(done, done);
     } catch (e) { done(); }
   } else { done(); }
-  setTimeout(done, 20000);
+  setTimeout(markReady, 20000);
 })();
 """
 
@@ -142,15 +206,29 @@ def vendor_assets(out_dir: Path, vendor_dir: Path | None) -> dict:
                 shutil.rmtree(dst)
             shutil.copytree(katex, dst / "katex")
             shutil.copyfile(mermaid, dst / "mermaid.min.js")
-            return {"katex_css": "vendor/katex/katex.min.css", "katex_js": "vendor/katex/katex.min.js",
-                    "mermaid_js": "vendor/mermaid.min.js"}
+            return dict(LOCAL)
     return dict(CDN)
 
 
-def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None = None) -> Path:
+def box_recaps(body: str) -> str:
+    """Put each section summary in a coloured box, so it is easy to find when revising."""
+    return re.sub(r'(<h3 id="section-summary(?:-\d+)?">.*?</h3>.*?)(?=<h[1-3][ >]|\Z)',
+                  lambda m: f'<div class="recap">{m.group(1)}</div>\n', body, flags=re.S)
+
+
+def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None = None, sheet: str = "") -> Path:
+    """Writes notes.html, or summary.html / cheatsheet.html when `sheet` names one."""
     out_dir = Path(out_dir)
     body, toc = markdown_to_html_body(md_text)
-    assets = vendor_assets(out_dir, vendor_dir)
+    body = box_recaps(body)
+    if sheet:
+        toc = []
+        if sheet == "cheatsheet":
+            body = re.sub(r"(</h1>\s*<p><em>.*?</em></p>)(.*)", r'\1<div class="cols">\2</div>', body, count=1, flags=re.S)
+    if sheet and (out_dir / "vendor" / "mermaid.min.js").exists():
+        assets = dict(LOCAL)  # already copied for the notes page, which may be open now
+    else:
+        assets = vendor_assets(out_dir, vendor_dir)
     # Put the contents list right after the subtitle line
     toc_html = ""
     if len(toc) > 2:
@@ -165,9 +243,9 @@ def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{html.escape(title)}</title>
 <link rel="stylesheet" href="{assets['katex_css']}">
-<style>{CSS}</style>
+<style>{CSS}{SHEET_CSS.get(sheet, '')}</style>
 </head>
-<body>
+<body{f' data-sheet="{sheet}"' if sheet else ''}>
 {body}
 <script src="{assets['katex_js']}"></script>
 <script src="{assets['mermaid_js']}"></script>
@@ -175,6 +253,6 @@ def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None
 </body>
 </html>
 """
-    path = out_dir / "notes.html"
+    path = out_dir / f"{sheet or 'notes'}.html"
     path.write_text(page, encoding="utf-8")
     return path

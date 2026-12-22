@@ -730,9 +730,38 @@ $('#prog-close').onclick = () => $('#progress').classList.add('hidden');
 $('#prog-hide').onclick = () => { state.progressHidden = true; $('#progress').classList.add('hidden'); };
 $('#job-chip').onclick = () => { state.progressHidden = false; $('#progress').classList.remove('hidden'); };
 $('#dl-pdf').onclick = () => state.lastResult && api.saveAs(state.lastResult.pdf, `${(state.lastResult.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
+for (const kind of ['summary', 'cheatsheet']) {
+  $(`#dl-${kind}`).onclick = (e) => state.lastResult && downloadSheet(state.lastResult.outDir, state.lastResult.title, kind, e.currentTarget);
+}
 $('#open-html').onclick = () => state.lastResult && api.open(state.lastResult.html);
 $('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
 $('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf || state.lastResult.html);
+
+// ------------------------------------------------------------ summary and cheatsheet
+const SHEET_NAMES = { summary: 'Summary', cheatsheet: 'Cheatsheet' };
+const sheetsRunning = new Set();
+async function downloadSheet(folder, title, kind, button) {
+  const name = SHEET_NAMES[kind];
+  if (state.job && state.job.kind === 'remake' && state.job.folder === folder) {
+    toast(`These notes are being written again. Make the ${kind} when they are ready.`, 6000);
+    return;
+  }
+  const key = `${kind}:${folder}`;
+  if (sheetsRunning.has(key)) { toast(`The ${kind} is still being made.`); return; }
+  sheetsRunning.add(key);
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = `Making ${kind}…`;
+  // A sheet made earlier opens at once, so only a real wait is announced.
+  const wait = setTimeout(() => toast(`Making the ${kind}. This can take a few minutes. You can keep using the app.`, 7000), 800);
+  const r = await api.sheet(folder, kind).catch((e) => ({ ok: false, error: e.message }));
+  clearTimeout(wait);
+  sheetsRunning.delete(key);
+  button.disabled = false;
+  button.textContent = label;
+  if (!r.ok) { toast(`${name}: ${r.error}`, 9000); return; }
+  api.saveAs(r.pdf, `${(title || 'notes').replace(/[\\/:*?"<>|]+/g, '')} - ${name}.pdf`);
+}
 
 // ------------------------------------------------------------ library
 async function loadLibrary() {
@@ -757,6 +786,8 @@ async function loadLibrary() {
       if (!pdf) { toast('The PDF could not be made. Press Open and print the notes from your browser instead.', 7000); return; }
       api.saveAs(pdf, `${(it.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
     }, 'primary');
+    btn('Summary', (e) => downloadSheet(it.folder, it.title, 'summary', e.currentTarget));
+    btn('Cheatsheet', (e) => downloadSheet(it.folder, it.title, 'cheatsheet', e.currentTarget));
     btn('Open', () => api.open(it.html));
     btn('Ask', () => openAsk(it));
     if (it.flashcards) btn('Flashcards', () => api.saveAs(it.flashcards, 'flashcards.txt'));

@@ -369,6 +369,13 @@ class MockBackend(Backend):
     def generate(self, req: Request) -> str:
         self.calls.append(req)
         p = req.prompt
+        if "NOTES TO WORK FROM\n" in p:
+            name = "cheatsheet" if "CHEATSHEET" in p else "summary"
+            return (f"## The lecture in short\n\nA test {name}.\n\n## Topic 1\n\n- We utilize $a^2 + b^2 = c^2$.\n\n"
+                    "$$c = \\sqrt{a^2 + b^2}$$\n")
+        if "NOTES TO SUM UP\n" in p:
+            heads = p.split("exactly as given, then its summary:\n", 1)[1].split("\n\n", 1)[0]
+            return "\n\n".join(f"{h}\n\n- Late recap." for h in heads.splitlines())
         if "TITLE:" in p and "Write the parts that go around those notes" in p:
             return ("TITLE: Test Lecture\n\n## Overview\n\n- The lecture covers a test topic.\n\n"
                     "## Concept map\n\n```mermaid\nflowchart LR\n  A[\"Idea\"] --> B[\"Result\"]\n```\n\n"
@@ -400,7 +407,8 @@ class MockBackend(Backend):
                 "  B -->|yes| C[\"Positive\"]\n  B -->|no| D[\"Not positive\"]\n```\n\n"
                 "### Code\n\n```python\nprint('hello')\n```\n\n"
                 "### Practice problems\n\n1. Find c when a = 3 and b = 4.\n\n<details><summary>Show solution</summary>\n\n"
-                "$c = \\sqrt{9 + 16} = 5$\n\n</details>\n")
+                "$c = \\sqrt{9 + 16} = 5$\n\n</details>\n\n"
+                f"### Section summary\n\n- Recap of part {n}: $a^2 + b^2 = c^2$.\n")
 
 
 # ---------------------------------------------------------------- helpers
