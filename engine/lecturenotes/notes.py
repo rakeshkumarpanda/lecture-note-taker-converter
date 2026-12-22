@@ -157,7 +157,25 @@ class NotesWriter:
                 # Guard against a cut-off answer: keep the first draft if much was lost.
                 if len(checked) >= 0.7 * len(text) and checked.count("```") % 2 == 0:
                     text = checked
-        return text, True
+        return self.add_missing_recaps(text), True
+
+    def add_missing_recaps(self, text: str) -> str:
+        """Every topic ends with a short summary. Ask once more for any the AI left out."""
+        from .study import RECAP, recap_of, split_at
+
+        topics = split_at(text, 2)
+        missing = [h for h, body in topics if h and not recap_of(body)]
+        if not missing:
+            return text
+        answer = self.w.generate(lambda mode: Request(prompts.recap_prompt(text, missing), [], self.out))
+        found = {h.lower(): body for h, body in split_at(clean_ai_markdown(answer or "", self.out), 2)
+                 if h and body and not body.startswith("#")}
+        out = []
+        for h, body in topics:
+            if h in missing and h.lower() in found:
+                body = f"{body}\n\n### {RECAP}\n\n{found[h.lower()]}"
+            out.append(f"## {h}\n\n{body}" if h else body)
+        return "\n\n".join(out)
 
     def _review_on(self) -> bool:
         mode = getattr(self.s, "review", "auto")

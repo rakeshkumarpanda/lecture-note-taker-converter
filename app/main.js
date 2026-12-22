@@ -10,7 +10,7 @@ const { execFile } = require('child_process');
 const { Settings } = require('./lib/settings');
 const { Engine } = require('./lib/engine');
 const { Store } = require('./lib/store');
-const { htmlToPdf } = require('./lib/pdf');
+const { htmlToPdf, countPages } = require('./lib/pdf');
 const { captureLink, cancelCapture } = require('./lib/playback');
 const { Tools, TOOLS } = require('./lib/tools');
 
@@ -26,14 +26,14 @@ let chosenSourceId = null;
 let blockerId = null;
 
 // ------------------------------------------------------------ command line mode
-// electron . --render-pdf notes.html notes.pdf   (used by tests and power users)
+// electron . --render-pdf notes.html notes.pdf [most pages]   (used by tests and power users)
 const cliIndex = process.argv.indexOf('--render-pdf');
 if (cliIndex > 0) {
   app.disableHardwareAcceleration();
   app.whenReady().then(async () => {
-    const [html, pdf] = process.argv.slice(cliIndex + 1);
+    const [html, pdf, maxPages] = process.argv.slice(cliIndex + 1);
     try {
-      await htmlToPdf(path.resolve(html), path.resolve(pdf));
+      await htmlToPdf(path.resolve(html), path.resolve(pdf), { maxPages: Number(maxPages) || 0 });
       console.log(`PDF written: ${pdf}`);
       app.exit(0);
     } catch (e) {
@@ -406,6 +406,12 @@ function runSmokeTest() {
       const recs = await js("document.querySelectorAll('#recordings .note-card').length");
       const answer = await js(`api.ask(${JSON.stringify(lib[0] ? lib[0].folder : '')}, 'What is the main idea?')`);
       console.log(`SMOKE library=${cards} recordings=${recs} ask=${answer && answer.type}`);
+      for (const [kind, max] of [['summary', 5], ['cheatsheet', 3]]) {
+        const r = await js(`api.sheet(${JSON.stringify(lib[0] ? lib[0].folder : '')}, '${kind}')`);
+        const pages = r.ok ? countPages(fs.readFileSync(r.pdf)) : 0;
+        console.log(`SMOKE ${kind} pages=${pages} ${r.error || ''}`);
+        ok = ok && pages >= 1 && pages <= max;
+      }
       const rdir = store.recordings()[0];
       const sess = rdir ? JSON.parse(fs.readFileSync(path.join(rdir.folder, 'session.json'), 'utf8')) : {};
       console.log(`SMOKE voiceSpans=${JSON.stringify(sess.voiceSpans)} files=${Object.keys(sess.files || {})}`);
@@ -726,6 +732,31 @@ ipcMain.handle('notes:ask', async (_e, folder, question) => {
   } catch (e) {
     return { type: 'error', message: e.message };
   }
+});
+// The summary and the cheatsheet are made the first time they are asked for, then kept.
+const SHEETS = ['summary', 'cheatsheet'];
+const sheetJobs = new Map();
+async function makeSheet(folder, kind) {
+  const ready = store.sheetPdf(folder, kind);
+  if (ready) return { ok: true, pdf: ready };
+  try {
+    await refreshProxy();
+    await engine.prepare();
+    const r = await engine.sheet(folder, kind);
+    if (r.type !== 'sheet') return { ok: false, error: r.message || 'It could not be made. Try again.' };
+    const pdf = path.join(folder, `${kind}.pdf`);
+    await htmlToPdf(path.join(folder, r.html), pdf, { maxPages: r.max_pages });
+    return { ok: true, pdf };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+}
+ipcMain.handle('notes:sheet', (_e, folder, kind) => {
+  if (!SHEETS.includes(kind)) return { ok: false, error: 'Unknown sheet' };
+  // Pressing the button twice waits for the same job.
+  const key = `${kind}:${folder}`;
+  if (!sheetJobs.has(key)) sheetJobs.set(key, makeSheet(folder, kind).finally(() => sheetJobs.delete(key)));
+  return sheetJobs.get(key);
 });
 ipcMain.handle('recordings:list', () => store.recordings());
 // Removing notes or a recording moves its folder to the Trash (Recycle Bin on

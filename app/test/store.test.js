@@ -99,3 +99,18 @@ test('library shows the teaching slides of a lecture', () => {
   fs.writeFileSync(path.join(folder, 'slides.pptx'), 'x');
   assert.strictEqual(store.library()[0].deck, path.join(folder, 'slides.pptx'));
 });
+
+test('a summary PDF older than the notes counts as not made', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-'));
+  const store = new Store(() => root);
+  const notes = path.join(root, 'notes.md');
+  const pdf = path.join(root, 'summary.pdf');
+  fs.writeFileSync(notes, 'x');
+  assert.strictEqual(store.sheetPdf(root, 'summary'), null);
+  fs.writeFileSync(pdf, 'x');
+  fs.utimesSync(notes, 100, 100);
+  fs.utimesSync(pdf, 200, 200);
+  assert.strictEqual(store.sheetPdf(root, 'summary'), pdf);
+  fs.utimesSync(notes, 300, 300);
+  assert.strictEqual(store.sheetPdf(root, 'summary'), null);
+});
