@@ -110,14 +110,20 @@ def _key(heading: str) -> str:
 
 
 def insert_under(md: str, topic: str, block: str) -> str:
-    """Puts block at the end of the given topic, or at the end of the part when it is not found."""
+    """Puts block at the end of the given topic, or at the end of the part when it is not found.
+
+    A closing "### Section summary" stays last, so the block goes in front of it.
+    """
     lines = md.split("\n")
     heads = [(i, _key(line[3:])) for i, line in _outside_fences(md) if line.startswith("## ")]
-    end = len(lines)
+    start, end = heads[-1][0] if heads else 0, len(lines)
     for n, (_, key) in enumerate(heads):
         if topic and key == _key(topic):
+            start = heads[n][0]
             end = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
             break
+    end = next((i for i, line in _outside_fences(md)
+                if start < i < end and line.startswith("### ") and _key(line[4:]) == "section summary"), end)
     before, after = "\n".join(lines[:end]).rstrip(), "\n".join(lines[end:]).lstrip()
     return before + "\n\n" + block.strip() + ("\n\n" + after if after else "")
 

@@ -135,3 +135,11 @@ def test_long_lecture_keeps_the_part_of_the_question():
     text, cut = doubts._lecture_text(secs, 6)
     assert cut and "part6 " in text and "part0 " not in text and len(text) < doubts.LECTURE_CHARS + 200
     assert text.index("part5") < text.index("part6") < text.index("part7")
+
+
+def test_section_summary_stays_last_in_its_topic():
+    md = "## A\n\ntext\n\n### Section summary\n\n- a\n\n## B\n\ntext\n\n### Section summary\n\n- b"
+    got = doubts.insert_under(md, "A", "BLOCK")
+    assert got.index("BLOCK") < got.index("### Section summary") and got.count("BLOCK") == 1
+    got = doubts.insert_under(md, "unknown", "BLOCK")
+    assert got.index("## B") < got.index("BLOCK") < got.rindex("### Section summary")
