@@ -317,6 +317,41 @@ NOTES TO TEST
 """
 
 
+def course_prompt(name: str, summaries: str, notes_language: str, custom: str) -> str:
+    lang = "" if notes_language.lower() == "english" else f"Write in {notes_language}.\n"
+    extra = f"\nExtra instructions from the user:\n{custom.strip()}\n" if custom.strip() else ""
+    return f"""{ROLE}
+
+{PLAIN_ENGLISH}
+
+{lang}Below are the section summaries of every lecture in one course. Write the opening of a revision guide for the
+whole course. The summaries themselves are printed after your text, so do not repeat them one by one. Show how the
+lectures fit together.
+
+Write these parts, in this order:
+## How the course fits together
+  Four to eight bullets on how the ideas build on each other from lecture to lecture.
+## The big ideas
+  One "### " heading for each main idea of the course, five to ten in all. Under it, three to five short bullets with
+  what a student must know, joining what different lectures said about it.
+## Easy to mix up
+  A table: These two | How to tell them apart | Lectures. Only ideas from this course.
+## What to revise first
+  A numbered list, most important first, with one reason each.
+
+Rules:
+- End every bullet, table row and list item with the lectures it comes from, exactly like (Lecture 2) or
+  (Lectures 2 and 5). Use only the lecture numbers given below.
+- Use only facts that are in the summaries.
+- At most 1500 words. Markdown only, no preamble, no pictures, no diagrams, no HTML. Maths inline as $x^2$.
+{extra}
+COURSE: {name}
+
+LECTURES IN THE COURSE
+{summaries}
+"""
+
+
 def review_prompt(notes_md: str) -> str:
     return f"""You are a careful professor checking study notes before students use them for an exam.
 

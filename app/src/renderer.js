@@ -699,6 +699,10 @@ async function pumpQueue() {
       $('#prog-title').textContent = 'Writing the notes again with your current settings';
       state.lastRun = null;
       r = await api.remake(job.folder);
+    } else if (job.kind === 'course') {
+      $('#prog-title').textContent = 'Making your course guide';
+      state.lastRun = null;
+      r = await api.makeCourse(job.folder);
     } else if (job.kind === 'slides') {
       $('#prog-title').textContent = 'Making your slides';
       state.lastRun = null;
@@ -717,14 +721,15 @@ async function pumpQueue() {
   if ($('#tab-library').classList.contains('active')) loadLibrary();
   pumpQueue();
 }
+function jobName(job) { return { slides: 'Slides', course: 'Course guide' }[job && job.kind] || 'Notes'; }
 function updateJobChip(last) {
   const chip = $('#job-chip');
   if (state.busy) {
     const waiting = state.queue.length ? ` · ${state.queue.length} waiting` : '';
-    chip.textContent = state.checking ? 'Check the slides' : `Making ${state.job && state.job.kind === 'slides' ? 'slides' : 'notes'} ${state.jobPercent || 0}%${waiting}`;
+    chip.textContent = state.checking ? 'Check the slides' : `Making ${jobName(state.job).toLowerCase()} ${state.jobPercent || 0}%${waiting}`;
     chip.className = 'job-chip busy';
   } else if (last) {
-    const what = last.kind === 'slides' ? 'Slides' : 'Notes';
+    const what = jobName(last);
     chip.textContent = last.ok ? `${what} ready` : `${what} stopped`;
     chip.className = `job-chip ${last.ok ? 'ok' : 'bad'}`;
   } else {
@@ -738,7 +743,7 @@ function finishRun(r) {
   updateStart();
   if ($('#progress').classList.contains('hidden')) {
     const name = (r.result && r.result.title) || (state.job && state.job.title) || 'your lecture';
-    const what = r.kind === 'slides' ? 'Slides' : 'Notes';
+    const what = jobName(r);
     toast(r.ok ? `${what} ready: ${name}. Find them in My notes.` : `${what} for ${name} stopped: ${r.error}`, 9000);
   }
   renderFiles();
@@ -757,7 +762,7 @@ function finishRun(r) {
   const res = r.result;
   state.lastResult = res;
   $('#prog-bar').style.width = '100%';
-  $('#prog-title').textContent = r.kind === 'slides' ? 'Your slides are ready' : 'Your notes are ready';
+  $('#prog-title').textContent = `Your ${jobName(r).toLowerCase()} ${r.kind === 'course' ? 'is' : 'are'} ready`;
   $('#prog-step').textContent = res.title;
   const parts = [];
   if (res.slides) parts.push(plural(res.slides, 'slide'));
@@ -768,18 +773,25 @@ function finishRun(r) {
   if (r.kind === 'slides') {
     const by = res.deckAi && res.deckAi.length ? `Planned by ${res.deckAi.join(' and ')}.` : 'No AI was used, so these are basic slides.';
     $('#prog-summary').textContent = `${plural(res.deckSlides, 'slide')}. ${by} Each click shows the next step, and the full explanation is in the speaker notes.`;
+  } else if (r.kind === 'course') {
+    const inIt = res.lectures.filter((l) => !l.problem).length;
+    $('#prog-summary').textContent = `${plural(inIt, 'lecture')} together, with ${plural(res.questions, 'question')} in the mixed test. ${
+      res.ai_used.length ? `Written by ${res.ai_used.join(' and ')}.` : 'No AI was used, so it holds the section summaries only.'}`;
   } else {
     $('#prog-summary').textContent = `${parts.join(', ')}. ${who}${res.deck ? ` ${plural(res.deckSlides, 'teaching slide')} made.` : ''}`;
   }
   const receipt = $('#receipt');
-  receipt.replaceChildren(...(r.kind === 'slides' ? [] : receiptLines(res.receipt)).map((line) => {
+  receipt.replaceChildren(...(r.kind === 'slides' ? [] : receiptLines(res.receipt)).concat(r.kind === 'course' ? res.lectures.filter((l) => l.problem).map((l) => ({ text: `${l.title} is not in the guide. ${l.problem}`, bad: true })) : []).map((line) => {
     const li = document.createElement('li');
     li.textContent = line.text;
     if (line.bad) li.className = 'bad';
     return li;
   }));
+  // A course guide is a short sheet already.
+  for (const kind of ['summary', 'cheatsheet']) $(`#dl-${kind}`).classList.toggle('hidden', r.kind === 'course');
   $('#dl-phone').classList.toggle('hidden', !res.phonePath);
   $('#dl-srt').classList.toggle('hidden', !res.srtPath);
+  $('#dl-quiz').classList.toggle('hidden', !res.quiz);
   $('#dl-deck').classList.toggle('hidden', !res.deck);
   $('#open-deck').classList.toggle('hidden', !res.deck);
   $('#open-html').classList.toggle('hidden', !res.html);
@@ -800,6 +812,7 @@ for (const kind of ['summary', 'cheatsheet']) {
 $('#open-html').onclick = () => state.lastResult && api.openNotes(state.lastResult.outDir);
 $('#dl-phone').onclick = () => state.lastResult && savePhonePack(state.lastResult.phonePath, state.lastResult.title);
 $('#dl-srt').onclick = () => state.lastResult && api.saveAs(state.lastResult.srtPath, `${fileTitle(state.lastResult.title)}.srt`);
+$('#dl-quiz').onclick = () => state.lastResult && openQuizFile({ folder: state.lastResult.outDir, title: state.lastResult.title });
 $('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
 $('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf || state.lastResult.html || state.lastResult.deck);
 $('#dl-deck').onclick = () => state.lastResult && api.saveAs(state.lastResult.deck, deckName(state.lastResult.title));
@@ -841,6 +854,8 @@ async function downloadSheet(folder, title, kind, button) {
 async function loadLibrary() {
   const box = $('#library');
   const items = await api.library($('#lib-search').value);
+  loadCourses();
+  loadRecordings();
   if (!items.length) {
     box.innerHTML = '<p class="muted">No notes yet. Record a class or add files to make your first notes.</p><button class="ghost" id="lib-sample">See sample notes</button>';
     $('#lib-sample').onclick = () => api.openSample();
@@ -872,6 +887,7 @@ async function loadLibrary() {
     } else btn('Make slides', () => makeSlides(it));
     btn('Ask', () => openAsk(it));
     if (it.flashcards) btn('Flashcards', () => api.saveAs(it.flashcards, 'flashcards.txt'));
+    if (it.quiz) btn('Quiz file', () => openQuizFile(it));
     if (it.srt) btn('Subtitles', () => api.saveAs(it.srt, `${fileTitle(it.title)}.srt`));
     btn('Markdown', () => api.saveAs(it.markdown, 'notes.md'));
     btn('Remake', () => remake(it.folder), 'link');
@@ -880,7 +896,6 @@ async function loadLibrary() {
     btn('Remove', () => removeItem(it.folder, 'these notes'), 'link danger-link');
     box.appendChild(card);
   }
-  loadRecordings();
 }
 
 async function removeItem(folder, what) {
@@ -935,6 +950,19 @@ function makeSlides(it) {
 function remake(folder) {
   queueJob({ kind: 'remake', folder });
 }
+
+// The quiz as a file for Moodle, Canvas or a spreadsheet.
+let quizFor = null;
+function openQuizFile(it) { quizFor = it; $('#quiz-sheet').classList.remove('hidden'); }
+$('#quiz-close').onclick = () => $('#quiz-sheet').classList.add('hidden');
+$$('[data-quiz]').forEach((b) => { b.onclick = async () => {
+  b.disabled = true;
+  const r = await api.quizFile(quizFor.folder, b.dataset.quiz);
+  b.disabled = false;
+  if (!r.ok) { toast(r.error, 7000); return; }
+  const saved = await api.saveAs(r.file, `${fileTitle(quizFor.title)} - ${r.file.split(/[\\/]/).pop()}`);
+  if (saved.ok) $('#quiz-sheet').classList.add('hidden');
+}; });
 
 let askFolder = null;
 function openAsk(it) {

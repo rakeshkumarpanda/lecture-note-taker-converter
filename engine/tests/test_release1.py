@@ -194,7 +194,7 @@ def test_quiz_is_data_and_in_the_notes(tmp_path):
 def test_phone_pack_is_one_file_without_links_or_names(tmp_path):
     notes = ("# T\n\n## Trees\n\n### Questions from the lecture\n\n**Asha asked:** Why?\n\n### Section summary\n\n"
              "- A [link](https://example.com) and $h = \\log_2 n$.\n- <img src=x onerror=alert(1)>\n")
-    name = phone.make_phone_pack("A </title><script>", notes, [{"topic": "Trees", "q": "$x^2$?", "a": "</script><b>hi</b>"}],
+    name = phone.make_phone_pack("A </title><script>", phone.summary_markdown(notes), [{"topic": "Trees", "q": "$x^2$?", "a": "</script><b>hi</b>"}],
                                  [], tmp_path, "en")
     page = (tmp_path / name).read_text(encoding="utf-8")
     assert "Asha" not in page and "<math" in page and "\\u003cmath" in page

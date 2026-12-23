@@ -177,3 +177,9 @@ pre.doctor { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; 
 .slide-pick:has(input:not(:checked)) img { opacity: .3; }
 .slide-pick:focus-within { outline: 3px solid var(--accent); outline-offset: 1px; }
 #slide-check .row { align-items: center; margin-top: .8rem; }
+
+/* Courses */
+.course-lectures { max-height: 42vh; overflow-y: auto; display: grid; gap: .3rem; padding: 3px; }
+#tab-library .row-between h3 { margin: 0; }
+.quiz-kinds { display: grid; gap: .6rem; margin-bottom: 1rem; }
+.quiz-kinds button { text-align: left; }

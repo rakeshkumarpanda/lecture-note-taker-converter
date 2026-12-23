@@ -182,7 +182,7 @@ async function addSlides(outDir, onEvent) {
 // Paths of the files that come with the notes.
 function outputs(done, dir) {
   const at = (name) => (name ? path.join(dir, name) : null);
-  return { outDir: dir, html: at('notes.html'), flashcardsPath: at(done.flashcards), phonePath: at(done.phone),
+  return { outDir: dir, html: at('notes.html'), quiz: Boolean(done.study), flashcardsPath: at(done.flashcards), phonePath: at(done.phone),
     srtPath: at((done.subtitles || []).find((f) => f.endsWith('.srt'))) };
 }
 
@@ -571,6 +571,21 @@ function runSmokeTest() {
       console.log(`SMOKE doubts=${JSON.stringify(sess.doubts)}`);
       ok = ok && sess.doubts.length === (bar ? 3 : 1) && sess.doubts.every((d) => d.time > 0)
         && md.includes('## Your questions') && md.includes(`my-question-${sess.doubts.length}`);
+      // One lecture as a course, with its guide, and the quiz as a Moodle file.
+      const saved = await js(`api.saveCourse({ name: 'Smoke course', lectures: [${JSON.stringify(lib[0].name)}] })`);
+      await js("document.querySelector('[data-tab=library]').click()");
+      await wait(600);
+      await js("[...document.querySelectorAll('#courses .note-card button')].find((b) => b.textContent === 'Make guide').click()");
+      for (let i = 0; i < 240 && !(store.courses().find((c) => c.folder === saved.folder) || {}).pdf; i++) await wait(250);
+      await wait(800);
+      await shot('4b-course-done');
+      await js("document.querySelector('#prog-close').click(); document.querySelector('#courses').scrollIntoView()");
+      await wait(500);
+      await shot('4c-courses');
+      const course = store.courses().find((c) => c.folder === saved.folder);
+      const quiz = await js(`api.quizFile(${JSON.stringify(saved.folder)}, 'gift')`);
+      console.log(`SMOKE course pdf=${course.pdf} stale=${course.stale} quiz=${quiz.ok} ${quiz.error || ''}`);
+      ok = ok && Boolean(course.pdf) && !course.stale && quiz.ok && fs.readFileSync(quiz.file, 'utf8').includes('\\\\(c^2');
       ok = (await smokeViewers(lib[0], js, wait)) && ok;
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
@@ -922,6 +937,33 @@ ipcMain.handle('notes:slides', async (_e, folder) => {
     return { ok: false, error: e.message, code: e.code };
   }
 });
+ipcMain.handle('notes:quiz', async (_e, folder, format) => {
+  try {
+    await engine.prepare();
+    const r = await engine.quiz(folder, format);
+    return r.type === 'quiz' ? { ok: true, file: path.join(folder, r.file) } : { ok: false, error: r.message };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+ipcMain.handle('course:list', () => store.courses());
+ipcMain.handle('course:save', (_e, course) => {
+  try { return { ok: true, folder: store.saveCourse(course || {}) }; } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('course:make', async (_e, folder) => {
+  try {
+    const course = store.courses().find((c) => c.folder === folder);
+    if (!course || !course.lectures.length) throw new Error('This course has no lectures any more. Press Edit to choose some.');
+    await refreshProxy();
+    await engine.prepare();
+    const done = await engine.course(course.title, course.lectures.map((l) => l.folder), folder, (ev) => send('engine:event', ev));
+    const pdf = await makePdf(folder);
+    notify('Your course guide is ready', course.title);
+    return { ok: true, result: { ...done, ...outputs(done, folder), pdf } };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+});
 ipcMain.handle('notes:ask', async (_e, folder, question) => {
   try {
     await engine.prepare();
@@ -996,7 +1038,8 @@ ipcMain.handle('item:remove', async (_e, folder, what) => {
   const r = await dialog.showMessageBox(win, {
     type: 'warning', buttons: ['Move to Trash', 'Keep'], defaultId: 1, cancelId: 1,
     message: `Remove ${what}?`,
-    detail: `"${check.title}" will be moved to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}. You can bring it back from there.`,
+    detail: `"${check.title}" will be moved to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}. You can bring it back from there.${
+      path.basename(path.dirname(folder)) === 'courses' ? ' The notes of its lectures stay in My notes.' : ''}`,
   });
   if (r.response !== 0) return { ok: false, cancelled: true };
   try {

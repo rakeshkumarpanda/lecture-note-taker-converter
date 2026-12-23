@@ -87,6 +87,22 @@ def cmd_rebuild(args) -> int:
     return 0
 
 
+def cmd_course(args) -> int:
+    """Make one revision guide, formula sheet and mixed test from several notes folders."""
+    from .course import CannotMake, make_course
+
+    prog = Progress(json_mode=args.json)
+    try:
+        make_course(args.name, args.folders, args.out, _settings(args), prog, vendor_dir=args.vendor)
+    except CannotMake as exc:
+        prog.error(str(exc))
+        return 2
+    except Exception as exc:  # pragma: no cover - reported to the app
+        prog.error(f"{type(exc).__name__}: {exc}")
+        return 1
+    return 0
+
+
 def cmd_slides(args) -> int:
     """Make animated teaching slides (PowerPoint) from a finished notes folder."""
     from .deck import make_deck
@@ -141,6 +157,20 @@ def cmd_sheet(args) -> int:
         print(json.dumps({"type": "error", "message": str(exc)}) if args.json else str(exc))
         return 2
     print(json.dumps({"type": "sheet", **res}) if args.json else str(Path(args.folder) / res["html"]))
+    return 0
+
+
+def cmd_quiz(args) -> int:
+    """Write the quiz of finished notes, or of a course, as a file for another program."""
+    from .quizfile import export
+    from .study import CannotMake
+
+    try:
+        name = export(args.folder, args.format)
+    except (CannotMake, OSError) as exc:
+        print(json.dumps({"type": "error", "message": str(exc)}) if args.json else str(exc))
+        return 2
+    print(json.dumps({"type": "quiz", "file": name}) if args.json else str(Path(args.folder) / name))
     return 0
 
 
@@ -214,6 +244,13 @@ def main(argv: list[str] | None = None) -> int:
     common(p)
     p.set_defaults(func=cmd_rebuild)
 
+    p = sub.add_parser("course", help="make one revision guide and mixed test from several notes folders")
+    p.add_argument("folders", nargs="+", help="finished notes folders, in the order of the course")
+    p.add_argument("-o", "--out", required=True)
+    p.add_argument("--name", required=True)
+    common(p)
+    p.set_defaults(func=cmd_course)
+
     p = sub.add_parser("slides", help="make animated PowerPoint slides from a finished notes folder")
     p.add_argument("folder")
     common(p)
@@ -230,6 +267,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("kind", choices=["summary", "cheatsheet"])
     common(p)
     p.set_defaults(func=cmd_sheet)
+
+    p = sub.add_parser("quiz", help="write the quiz as a file for Moodle, Canvas or a spreadsheet")
+    p.add_argument("folder")
+    p.add_argument("--format", choices=["gift", "csv", "qti"], default="gift")
+    common(p)
+    p.set_defaults(func=cmd_quiz)
 
     p = sub.add_parser("doctor", help="check which parts are installed")
     p.add_argument("--settings")

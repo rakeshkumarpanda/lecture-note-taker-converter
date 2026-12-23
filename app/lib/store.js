@@ -146,11 +146,49 @@ class Store {
           duration: meta.duration,
           receipt: meta.receipt || null,
           phone: meta.phone ? path.join(folder, meta.phone) : null,
+          quiz: Boolean(meta.study && fs.existsSync(path.join(folder, meta.study))),
           srt: (meta.subtitles || []).includes('transcript.srt') ? path.join(folder, 'transcript.srt') : null,
         });
       } catch (_) { /* skip broken folders */ }
     }
     return items.sort((a, b) => b.created - a.created);
+  }
+
+  // A course is a named list of lectures. Its guide is written in its own folder.
+  saveCourse({ folder = null, name, lectures }) {
+    const title = String(name || '').trim();
+    const known = new Set(this.library().map((n) => n.name));
+    const list = (lectures || []).filter((l) => known.has(l));
+    if (!title) throw new Error('Give the course a name.');
+    if (!list.length) throw new Error('Choose at least one lecture.');
+    const dir = folder ? path.join(this.root, 'courses', path.basename(folder)) : this.newFolder('courses', title);
+    // Folder names begin with the date and time, so this puts the lectures in the order they were made.
+    fs.writeFileSync(path.join(dir, 'course.json'), JSON.stringify({ name: title, lectures: list.sort() }, null, 2));
+    return dir;
+  }
+
+  courses() {
+    const dir = path.join(this.root, 'courses');
+    if (!fs.existsSync(dir)) return [];
+    const notes = new Map(this.library().map((n) => [n.name, n]));
+    const out = [];
+    for (const id of fs.readdirSync(dir)) {
+      const folder = path.join(dir, id);
+      const at = (f) => (f && fs.existsSync(path.join(folder, f)) ? path.join(folder, f) : null);
+      try {
+        const course = JSON.parse(fs.readFileSync(path.join(folder, 'course.json'), 'utf8'));
+        const lectures = course.lectures.map((n) => notes.get(n)).filter(Boolean);
+        const made = at('meta.json') ? fs.statSync(path.join(folder, 'meta.json')).mtimeMs : 0;
+        const meta = made ? JSON.parse(fs.readFileSync(path.join(folder, 'meta.json'), 'utf8')) : {};
+        out.push({ folder, title: course.name, made: Boolean(made), pdf: at('notes.pdf'), phone: at(meta.phone),
+          flashcards: at(meta.flashcards), quiz: Boolean(at(meta.study)),
+          lectures: lectures.map((n) => ({ name: n.name, title: n.title, folder: n.folder })),
+          missing: made ? (meta.lectures || []).filter((l) => l.problem).map((l) => l.title) : [],
+          // A lecture was added, or written again, after the guide was made.
+          stale: Boolean(made) && [fs.statSync(path.join(folder, 'course.json')).mtimeMs, ...lectures.map((n) => n.created)].some((t) => t > made) });
+      } catch (_) { /* skip broken folders */ }
+    }
+    return out.sort((a, b) => a.title.localeCompare(b.title));
   }
 
   // The summary or cheatsheet PDF, if it was made after the notes were last written.
@@ -165,15 +203,15 @@ class Store {
   // Only folders the app made, and not the recording that is running now.
   removable(folder) {
     const real = path.resolve(String(folder || ''));
-    const inside = ['notes', 'recordings'].some((k) => {
+    const inside = ['notes', 'recordings', 'courses'].some((k) => {
       const base = path.resolve(this.root, k) + path.sep;
       return real.startsWith(base) && real.length > base.length && !real.slice(base.length).includes(path.sep);
     });
     if (!inside || !fs.existsSync(real)) return { ok: false, reason: 'This folder was not made by the app, so it is not removed.' };
     if (this.rec && path.resolve(this.rec.dir) === real) return { ok: false, reason: 'This recording is still running. Stop it first.' };
     let title = path.basename(real);
-    for (const f of ['meta.json', 'session.json']) {
-      try { title = JSON.parse(fs.readFileSync(path.join(real, f), 'utf8')).title || title; break; } catch (_) { /* next */ }
+    for (const f of ['course.json', 'meta.json', 'session.json']) {
+      try { const d = JSON.parse(fs.readFileSync(path.join(real, f), 'utf8')); title = d.title || d.name || title; break; } catch (_) { /* next */ }
     }
     return { ok: true, title };
   }

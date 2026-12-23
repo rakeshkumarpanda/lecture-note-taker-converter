@@ -27,10 +27,10 @@ def _maths(tex: str, options: dict) -> str:
         return f"<code>{html.escape(tex)}</code>"
 
 
-def _markdown() -> MarkdownIt:
+def markdown(maths=_maths) -> MarkdownIt:
     # Links and pictures are switched off, so nothing in the file can reach the internet.
     return (MarkdownIt("commonmark", {"html": False}).enable("table").disable(["link", "image", "autolink"])
-            .use(dollarmath_plugin, allow_space=True, allow_digits=False, double_inline=True, renderer=_maths))
+            .use(dollarmath_plugin, allow_space=True, allow_digits=False, double_inline=True, renderer=maths))
 
 
 def summary_markdown(notes_md: str) -> str:
@@ -39,12 +39,12 @@ def summary_markdown(notes_md: str) -> str:
     return from_notes_only(notes_md, KINDS["summary"])
 
 
-def make_phone_pack(title: str, notes_md: str, cards: list[dict], quiz: list[dict], out_dir: Path, lang: str = "en") -> str | None:
+def make_phone_pack(title: str, summary: str, cards: list[dict], quiz: list[dict], out_dir: Path, lang: str = "en") -> str | None:
     path = Path(out_dir) / SAVED_AS
     path.unlink(missing_ok=True)
     if not (cards or quiz):
         return None
-    md = _markdown()
+    md = markdown()
     block = lambda t: re.sub(r"^<p>(.*)</p>\s*$", r"\1", md.render(t or ""), flags=re.S)  # noqa: E731
     data = {
         "cards": [{"t": c["topic"], "q": block(c["q"]), "a": block(c["a"])} for c in cards],
@@ -52,9 +52,9 @@ def make_phone_pack(title: str, notes_md: str, cards: list[dict], quiz: list[dic
                   "w": block(q["why"])} for q in quiz],
     }
     blob = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
-    summary = md.render(summary_markdown(notes_md)) or "<p>This lecture has no summary.</p>"
+    shown = md.render(summary) or "<p>This lecture has no summary.</p>"
     page = (PAGE.replace("%LANG%", f' lang="{html.escape(lang)}"' if lang else "")
-            .replace("%TITLE%", html.escape(title)).replace("%SUMMARY%", summary).replace("%DATA%", blob))
+            .replace("%TITLE%", html.escape(title)).replace("%SUMMARY%", shown).replace("%DATA%", blob))
     path.write_text(page, encoding="utf-8")
     return SAVED_AS
 

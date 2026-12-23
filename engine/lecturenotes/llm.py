@@ -394,6 +394,9 @@ class MockBackend(Backend):
                                for n in re.findall(r"^QUESTION (\d+) ", listed[1], re.M))
         if "QUESTION\n" in p and "Answer the student's question" in p:
             return "## Answer\n\nThe answer uses $a^2 + b^2 = c^2$. See **Topic 1**."
+        if "LECTURES IN THE COURSE\n" in p:
+            return ("## How the course fits together\n\n- We utilize the first idea in the second. (Lectures 1 and 2)\n"
+                    "- A wrong one. (Lecture 99)\n\n## The big ideas\n\n### Squares\n\n- $a^2 + b^2 = c^2$ (Lecture 1)\n")
         if "NOTES TO TEST\n" in p:
             import re
             topic = re.search(r"^## (.+)$", p.split("NOTES TO TEST\n", 1)[1], re.M).group(1)

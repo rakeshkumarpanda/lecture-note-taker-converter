@@ -191,6 +191,13 @@ class Engine {
     return this._stream(args, onEvent);
   }
 
+  // One revision guide and mixed test from several notes folders.
+  course(name, folders, outDir, onEvent) {
+    const args = ['course', ...folders, '-o', outDir, `--name=${name}`, '--json'];
+    if (this.vendorDir) args.push('--vendor', this.vendorDir);
+    return this._stream(args, onEvent);
+  }
+
   // Animated teaching slides (PowerPoint) from a finished notes folder.
   slides(folder, onEvent) {
     return this._stream(['slides', folder, '--json'], onEvent);
@@ -205,6 +212,11 @@ class Engine {
     const args = ['sheet', folder, kind, '--json'];
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._answer(args);
+  }
+
+  // format is 'gift' (Moodle), 'qti' (Canvas) or 'csv'.
+  quiz(folder, format) {
+    return this._answer(['quiz', folder, '--format', format, '--json']);
   }
 
   // Short jobs that reply with one JSON line. They can run while notes are being made.

@@ -131,6 +131,12 @@
         <input id="lib-search" type="search" placeholder="Search all notes">
       </div>
       <div id="library" class="library"></div>
+      <div class="row-between section-gap">
+        <h3>Courses</h3>
+        <button id="course-new" class="ghost">New course</button>
+      </div>
+      <p class="muted small">Put the lectures of one subject together. You get one revision guide, one formula sheet and one mixed test.</p>
+      <div id="courses" class="library"></div>
       <h3 class="section-gap">Recordings</h3>
       <p class="muted small">Every recording is kept here, even if the app closed early. Make notes from any of them again.</p>
       <div id="recordings" class="library"></div>
@@ -230,6 +236,7 @@
           <button id="open-html" class="ghost">Open notes</button>
           <button id="dl-phone" class="ghost hidden" title="Summary, cards and quiz in one file for your phone. Works without internet.">Phone pack</button>
           <button id="dl-cards" class="ghost hidden">Download flashcards</button>
+          <button id="dl-quiz" class="ghost hidden" title="For Moodle, Canvas or a spreadsheet">Quiz file</button>
           <button id="dl-srt" class="ghost hidden" title="The words with their times, for video players">Subtitles</button>
           <button id="open-folder" class="ghost">Show folder</button>
         </div>
@@ -240,6 +247,36 @@
         <button id="prog-cancel" class="link">Cancel</button>
         <button id="prog-close" class="link hidden">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- COURSE -->
+  <div id="course-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="course-title">
+    <div class="sheet-body">
+      <h2 id="course-title">New course</h2>
+      <label class="field">Name of the course
+        <input id="course-name" type="text" placeholder="For example: Data Structures">
+      </label>
+      <p class="muted small">Tick the lectures that belong to it.</p>
+      <div id="course-lectures" class="course-lectures"></div>
+      <div class="row">
+        <button id="course-save" class="primary">Save</button>
+        <button id="course-close" class="link">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUIZ FILE -->
+  <div id="quiz-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="quiz-title">
+    <div class="sheet-body">
+      <h2 id="quiz-title">Use the quiz in another program</h2>
+      <p class="muted">Check the questions first. The AI wrote them.</p>
+      <div class="quiz-kinds">
+        <button class="ghost" data-quiz="gift"><strong>Moodle</strong><br><span class="muted small">GIFT file. In Moodle: Question bank, Import, GIFT format.</span></button>
+        <button class="ghost" data-quiz="qti"><strong>Canvas</strong><br><span class="muted small">QTI file. In Canvas: Settings, Import Course Content, QTI .zip file.</span></button>
+        <button class="ghost" data-quiz="csv"><strong>Spreadsheet</strong><br><span class="muted small">CSV file for Excel, Google Sheets and other quiz tools.</span></button>
+      </div>
+      <div class="row"><button id="quiz-close" class="link">Close</button></div>
     </div>
   </div>
 
@@ -300,6 +337,7 @@
   <script src="receipt.js"></script>
   <script src="renderer.js"></script>
   <script src="slidecheck.js"></script>
+  <script src="courses.js"></script>
   <script src="doubts.js"></script>
   <script src="tour.js"></script>
 </body>

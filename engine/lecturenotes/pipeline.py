@@ -86,7 +86,7 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
     else:
         (out / "flashcards.txt").unlink(missing_ok=True)
     study = cards.save(result["title"], lang, result["flashcards"], result["quiz"], out)
-    pack = phone.make_phone_pack(result["title"], result["markdown"], result["flashcards"], result["quiz"], out, lang)
+    pack = phone.make_phone_pack(result["title"], phone.summary_markdown(result["markdown"]), result["flashcards"], result["quiz"], out, lang)
 
     meta = {
         "title": result["title"],
