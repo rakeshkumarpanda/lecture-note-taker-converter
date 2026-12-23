@@ -182,8 +182,10 @@ jobs:
           fi
       - name: Pack the notes engine into one folder (no Python needed by users)
         working-directory: engine
+        # New pymupdf versions have no ready file for Intel Macs. Without this, pip spends 30 minutes
+        # building each of them and then takes the older ready one anyway.
         run: |
-          pip install -e ".[speech]" pyinstaller
+          pip install -e ".[speech]" pyinstaller --only-binary pymupdf
           cd packaging
           pyinstaller lecturenotes.spec --noconfirm --distpath ../dist --workpath ../build
       - name: Check the packed engine runs
