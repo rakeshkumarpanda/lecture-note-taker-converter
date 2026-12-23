@@ -15,7 +15,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import __version__, llm
+from . import __version__, llm, transcribe
 from .config import Settings
 from .progress import Progress
 
@@ -43,12 +43,30 @@ def cmd_process(args) -> int:
 
 def cmd_rebuild(args) -> int:
     """Write the notes again from the transcript and slides already saved in a notes folder."""
-    from . import doubts
+    from . import doubts, keep
     from .pipeline import run
 
     out = Path(args.folder)
     s = _settings(args)
     prog = Progress(json_mode=args.json)
+    try:
+        meta = json.loads((out / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        meta = {}
+    old_title = meta.get("title") or ""
+    if old_title == "Lecture notes":     # the stand-in used when no AI could name the lecture
+        old_title = ""
+    material = keep.load_material(out)
+    if material:
+        material.doubts = doubts.load(out)
+        try:
+            run([], out, s, prog, vendor_dir=args.vendor, material=material, title=old_title)
+        except Exception as exc:
+            prog.error(f"{type(exc).__name__}: {exc}")
+            return 1
+        return 0
+
+    # Notes made by an older version of the app.
     inputs = [str(out / "transcript.json")] if (out / "transcript.json").exists() else []
     slides = sorted([*(out / "assets").glob("slide_*.*"), *(out / "assets").glob("board_*.*")]) if (out / "assets").exists() else []
     tmp = out / ".rebuild_inputs"
@@ -58,7 +76,7 @@ def cmd_rebuild(args) -> int:
     inputs += [str(tmp / p.name) for p in slides]
     try:
         shutil.rmtree(out / "assets", ignore_errors=True)
-        run(inputs, out, s, prog, vendor_dir=args.vendor, doubts=doubts.load(out))
+        run(inputs, out, s, prog, vendor_dir=args.vendor, doubts=doubts.load(out), title=old_title)
     except Exception as exc:
         prog.error(f"{type(exc).__name__}: {exc}")
         return 1
@@ -125,7 +143,7 @@ def cmd_sheet(args) -> int:
 
 
 def cmd_doctor(args) -> int:
-    from . import media, ocr, transcribe
+    from . import media, ocr
 
     s = Settings.load(args.settings)
     report = {"version": __version__}
@@ -210,6 +228,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--settings")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_doctor)
+
+    p = sub.add_parser("speech-on-card")      # started by transcribe.py, not by people
+    p.add_argument("job")
+    p.set_defaults(func=lambda a: transcribe.speech_on_card(a.job))
 
     args = ap.parse_args(argv)
     return args.func(args)

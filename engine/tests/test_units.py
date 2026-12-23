@@ -130,7 +130,7 @@ def test_ai_hiccup_is_retried_but_lasting_problem_moves_on(monkeypatch):
     assert limited.calls == 1 and backup.calls == 1
 
 
-def test_speech_falls_back_to_processor(monkeypatch, tmp_path):
+def speech_setup(monkeypatch, memory=None):
     import sys
     import types
 
@@ -138,21 +138,107 @@ def test_speech_falls_back_to_processor(monkeypatch, tmp_path):
 
     from lecturenotes import transcribe as tr
 
-    devices = []
+    tried = []
 
     class FakeModel:
         def __init__(self, name, device, compute_type):
-            devices.append(device)
-            self.device = device
+            tried.append((name, device))
 
         def transcribe(self, audio, **kw):
-            if self.device == "cuda":
-                raise RuntimeError("Could not load library cudnn_ops64_9.dll")
             seg = types.SimpleNamespace(start=0.0, end=1.0, text=" hello ")
             return iter([seg]), types.SimpleNamespace(duration=1.0)
 
     monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=FakeModel))
     monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 1))
     monkeypatch.setattr(tr, "_load_wav", lambda p: np.zeros(16000, dtype=np.float32))
-    out = tr.transcribe(tmp_path / "x.wav", "Speaker", "base")
-    assert devices == ["cuda", "cpu"] and out[0].text == "hello"
+    monkeypatch.setattr(tr, "card_memory_mb", lambda: memory)
+    monkeypatch.setattr(tr, "small_model", lambda: "small")
+    return tr, tried
+
+
+def test_speech_falls_back_when_the_card_fails(monkeypatch, tmp_path):
+    tr, tried = speech_setup(monkeypatch)
+
+    def broken(wav, name, *rest):
+        tried.append((name, "cuda"))
+        raise tr.TranscribeError("CUDA out of memory")
+    monkeypatch.setattr(tr, "_run_on_card", broken)
+    out = tr.transcribe(tmp_path / "x.wav", "Speaker", "auto")
+    assert tried == [("large-v3", "cuda"), ("small", "cuda"), ("small", "cpu")] and out[0].text == "hello"
+
+
+def test_speech_model_choice():
+    from lecturenotes import transcribe as tr
+
+    small = tr.small_model()
+    # No card: never the large model by itself.
+    assert tr.attempts("auto", 0, None) == [(small, "cpu", "int8")]
+    # A card with little memory does not get the large model.
+    assert [a[:2] for a in tr.attempts("auto", 1, 4096)] == [(small, "cuda"), (small, "cpu")]
+    assert [a[0] for a in tr.attempts("auto", 1, 8192)] == ["large-v3", small, small]
+    assert [a[:2] for a in tr.attempts("medium", 1, 4096)] == [("medium", "cuda"), ("medium", "cpu")]
+
+
+CARD = """
+import json, os, sys
+job = json.loads(sys.argv[-1])
+print(json.dumps({"start": 0.0, "end": 1.5, "text": "first line"}), flush=True)
+if job["name"] == "crash":
+    os._exit(134)
+if job["name"] == "error":
+    print(json.dumps({"error": "out of memory"}), flush=True)
+    sys.exit(1)
+print(json.dumps({"finished": True}))
+"""
+
+
+def test_a_crash_on_the_card_is_only_an_error_here(monkeypatch, tmp_path):
+    import subprocess
+    import sys
+
+    import pytest
+
+    from lecturenotes import transcribe as tr
+
+    script = tmp_path / "card.py"
+    script.write_text(CARD)
+    real = subprocess.Popen
+    monkeypatch.setattr(tr.subprocess, "Popen", lambda cmd, **kw: real([sys.executable, str(script), cmd[-1]], **kw))
+    out = tr._run_on_card("x.wav", "good", "float16", "", "Meeting", None, 2.0)
+    assert [(s.text, s.speaker) for s in out] == [("first line", "Meeting")]
+    with pytest.raises(tr.TranscribeError, match="134"):
+        tr._run_on_card("x.wav", "crash", "float16", "", "Meeting", None, 2.0)
+    with pytest.raises(tr.TranscribeError, match="out of memory"):
+        tr._run_on_card("x.wav", "error", "float16", "", "Meeting", None, 2.0)
+
+
+def test_language_tags():
+    from lecturenotes.lang import language_tag
+
+    assert [language_tag(x) for x in ("English", "hindi", "हिन्दी", "pt-BR", "Simple Hindi with English terms", "Klingon", "")] \
+        == ["en", "hi", "hi", "pt-BR", "hi", "", ""]
+
+
+def test_captions(tmp_path):
+    from lecturenotes.captions import write_captions
+    from lecturenotes.transcribe import parse_subtitles
+
+    segs = [Segment(3661.5, 3663.25, "x < y --> z", "Meeting"), Segment(1, 1, "Hi\nthere", "Me")]
+    assert write_captions(segs, tmp_path) == ["transcript.srt", "transcript.vtt"]
+    srt = (tmp_path / "transcript.srt").read_text(encoding="utf-8")
+    assert srt.startswith("1\n00:00:01,000 --> 00:00:02,000\nMe: Hi there\n\n2\n01:01:01,500 --> 01:01:03,250\n")
+    vtt = (tmp_path / "transcript.vtt").read_text(encoding="utf-8")
+    assert vtt.startswith("WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n") and "x &lt; y -&gt; z" in vtt
+    assert [s.start for s in parse_subtitles(srt)] == [1.0, 3661.5]
+    assert write_captions([Segment(0, 0, "no times")], tmp_path) == [] and not (tmp_path / "transcript.srt").exists()
+
+
+def test_receipt():
+    from lecturenotes.coverage import receipt, track
+
+    t = track("Class", [Segment(5, 100, "a"), Segment(50, 90, "b"), Segment(200, 300, "c")], 420)
+    assert t["gaps"] == [[100, 200], [300, 420]]
+    r = receipt([t], 3, [2])
+    assert r["recorded"] == 420 and r["covered"] == 200 and r["failed_parts"] == [2] and r["no_speech"] == []
+    assert receipt([], 1, []) is None
+    assert receipt([track("Mute", [], 90)], 1, [])["no_speech"] == ["Mute"]

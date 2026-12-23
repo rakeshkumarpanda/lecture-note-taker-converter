@@ -382,9 +382,7 @@ class MockBackend(Backend):
             return ("TITLE: Test Lecture\n\n## Overview\n\n- The lecture covers a test topic.\n\n"
                     "## Concept map\n\n```mermaid\nflowchart LR\n  A[\"Idea\"] --> B[\"Result\"]\n```\n\n"
                     "## Formula sheet\n\n$$E = mc^2$$\n\n## Glossary\n\n| Term | Meaning |\n| --- | --- |\n"
-                    "| Energy | The ability to do work |\n\n## Self-test quiz\n\n1. What is energy?\n\n"
-                    "<details><summary>Show answer</summary>\n\nThe ability to do work.\n\n</details>\n\n"
-                    "## Where to go next\n\n- Physics basics\n")
+                    "| Energy | The ability to do work |\n\n## Where to go next\n\n- Physics basics\n")
         if p.startswith("You are a careful professor checking study notes"):
             body = p.split("NOTES TO CHECK\n", 1)[1].strip()
             return body.replace("Idea from part", "Checked idea from part")
@@ -396,8 +394,13 @@ class MockBackend(Backend):
                                for n in re.findall(r"^QUESTION (\d+) ", listed[1], re.M))
         if "QUESTION\n" in p and "Answer the student's question" in p:
             return "## Answer\n\nThe answer uses $a^2 + b^2 = c^2$. See **Topic 1**."
-        if "flashcards" in p:
-            return "What is energy?\tThe ability to do work.\nWhat is c?\tThe speed of light."
+        if "NOTES TO TEST\n" in p:
+            import re
+            topic = re.search(r"^## (.+)$", p.split("NOTES TO TEST\n", 1)[1], re.M).group(1)
+            return (f"=== CARD\nTOPIC: {topic}\nQ: What is energy?\nA: The ability to do work.\n\n"
+                    f"=== CARD\nTOPIC: {topic}\nQ: What is $c$?\nA: The speed of light.\n\n"
+                    f"=== QUIZ\nTOPIC: {topic}\nQ: What does $a^2 + b^2$ equal?\nA: $c$\nB: $c^2$\nC: $2c$\nD: $ab$\n"
+                    "ANSWER: B\nWHY: This is the rule for right triangles.\n")
         import re
         part = re.search(r"This is part (\d+)", p)
         n = part.group(1) if part else "1"
@@ -484,8 +487,11 @@ class FallbackWriter:
     PASSING = ("overloaded", "529", "500", "502", "503", "504", "econnreset", "connection", "network",
                "temporarily", "try again", "timed out", "socket", "429", "rate limit", "internal server error")
 
-    def __init__(self, chain: list[Backend], log=None):
+    def __init__(self, chain: list[Backend], log=None, store=None):
         self.chain = list(chain)
+        self.store = store           # keeps finished answers on disk, see keep.AnswerStore
+        self.reused = 0              # answers taken from disk
+        self.failed = 0              # requests no AI could answer
         self.log = log or (lambda m: None)
         self.used: list[str] = []
 
@@ -502,13 +508,22 @@ class FallbackWriter:
 
     def generate(self, build) -> str | None:
         """`build(image_mode)` returns the Request, so the prompt matches each AI's image support."""
+        # The text form of the prompt is the same for every AI, so a part stays finished
+        # when the next run uses another one.
+        key = build("text").prompt if self.store else ""
+        kept = self.store.get(key) if self.store else None
+        if kept:
+            self.reused += 1
+            self._mark_used(kept[1])
+            return kept[0]
         while self.chain:
             be = self.chain[0]
             for attempt, wait in enumerate((*self.RETRY_WAITS, None)):
                 try:
                     text = be.generate(build(be.image_mode))
-                    if be.label not in self.used:
-                        self.used.append(be.label)
+                    self._mark_used(be.label)
+                    if self.store:
+                        self.store.put(key, text, be.label)
                     return text
                 except Exception as exc:
                     if wait is not None and self.passing(exc):
@@ -518,4 +533,9 @@ class FallbackWriter:
                     self.log(f"{be.label} failed ({str(exc)[:300]}). Switching to the next AI.")
                     self.chain.pop(0)
                     break
+        self.failed += 1
         return None
+
+    def _mark_used(self, label: str) -> None:
+        if label not in self.used:
+            self.used.append(label)

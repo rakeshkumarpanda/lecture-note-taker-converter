@@ -86,16 +86,6 @@ def clean_ai_markdown(text: str, out_dir: Path) -> str:
     return t.strip()
 
 
-def _digest(md: str, limit: int) -> str:
-    keep = []
-    for line in md.splitlines():
-        s = line.strip()
-        if s.startswith("#") or (s.startswith(("- ", "* ")) and len(keep) % 3 == 0) or s.startswith("$$"):
-            keep.append(s[:300])
-    text = "\n".join(keep)
-    return text[:limit]
-
-
 # ------------------------------------------------------------- no-AI notes
 def basic_section(sec: Section) -> str:
     lines = [f"## Part {sec.number}" + (f" ({fmt_time(sec.start)} to {fmt_time(sec.end)})" if sec.start is not None else "")]
@@ -187,15 +177,18 @@ class NotesWriter:
         cur = self.w.current
         return cur is not None and cur.name in ("claude-code", "anthropic-api") and self.s.depth == "deep"
 
-    def build(self, m: Material, sections: list[Section]) -> dict:
+    def build(self, m: Material, sections: list[Section], known_title: str = "") -> dict:
         total = len(sections)
         bodies: list[str] = []
         previous: list[str] = []
         ai_parts = 0
+        failed_parts: list[int] = []
         for i, sec in enumerate(sections):
             self.p.step(f"Writing notes for part {i + 1} of {total}", 55 + 30 * i / max(1, total))
             body, used_ai = self.write_section(sec, total, m.title_hint, previous)
             ai_parts += int(used_ai)
+            if not used_ai:
+                failed_parts.append(sec.number)
             bodies.append(body)
             previous += [h.strip("# ").strip() for h in re.findall(r"^## .+$", body, re.M)]
 
@@ -204,17 +197,22 @@ class NotesWriter:
             self.p.step(f"Answering your {len(m.doubts)} question{'' if len(m.doubts) == 1 else 's'}", 85)
             bodies, answers = DoubtAnswerer(self.w, self.out, self.s, self.p).answer(m, sections, bodies)
 
-        title = m.title_hint or "Lecture notes"
+        known_title = m.title_hint or known_title
+        title = known_title or "Lecture notes"
         top, bottom = "", ""
-        flashcards: list[tuple[str, str]] = []
+        flashcards: list[dict] = []
+        quiz: list[dict] = []
         if ai_parts:
-            self.p.step("Writing overview, glossary, formula sheet and quiz", 87)
-            digest = _digest("\n\n".join(bodies), 24000)
-            prompt = prompts.wrapup_prompt(m.title_hint, digest, self.s.depth, self.s.notes_language)
+            from . import cards
+            from .study import KINDS, source_text
+
+            self.p.step("Writing overview, glossary and formula sheet", 87)
+            source = source_text("\n\n".join(bodies), KINDS["summary"], limit=45000)
+            prompt = prompts.wrapup_prompt(m.title_hint, source, self.s.notes_language)
             wrap = self.w.generate(lambda mode: Request(prompt, [], self.out))
             if wrap:
                 mt = re.search(r"^\s*\**TITLE:?\**\s*(.+)$", wrap, re.M)
-                if mt and not m.title_hint:
+                if mt and not known_title:
                     title = mt.group(1).strip().strip("*#").strip()
                 wrap = re.sub(r"^\s*\**TITLE:?\**.*$", "", wrap, count=1, flags=re.M)
                 wrap = clean_ai_markdown(wrap, self.out)
@@ -225,20 +223,14 @@ class NotesWriter:
                     head = chunk.split("\n", 1)[0].lower()
                     (top_parts if ("overview" in head or "concept map" in head) else bottom_parts).append(chunk.strip())
                 top, bottom = "\n\n".join(top_parts), "\n\n".join(bottom_parts)
-            if self.s.include_flashcards:
-                self.p.step("Making flashcards", 92)
-                fc = self.w.generate(lambda mode: Request(prompts.flashcards_prompt(_digest("\n\n".join(bodies), 20000)),
-                                                          [], self.out))
-                for line in (fc or "").splitlines():
-                    if "\t" in line:
-                        q, a = line.split("\t", 1)
-                        if q.strip() and a.strip():
-                            flashcards.append((q.strip(), a.strip()))
+            flashcards, quiz = cards.make(self.w, bodies, self.out, self.s, self.p)
+            bottom = "\n\n".join(p for p in (bottom, cards.quiz_markdown(quiz)) if p)
 
         md = self.assemble(title, m, top, bodies, bottom, ai_parts, total, answers)
         if self.s.plain_english_pass:
             md = plain_english(md)
-        return {"title": title, "markdown": md, "flashcards": flashcards, "ai_parts": ai_parts,
+        return {"title": title, "markdown": md, "flashcards": flashcards, "quiz": quiz, "ai_parts": ai_parts,
+                "failed_parts": failed_parts, "bodies": bodies, "answers": answers,
                 "ai_used": list(self.w.used), "doubts": len(answers),
                 "doubts_answered": sum(1 for a in answers if a.text)}
 
@@ -259,7 +251,7 @@ class NotesWriter:
                 "free local AI), then press Remake in My notes."
                 if ai_parts == 0 else
                 f"The AI wrote {ai_parts} of {total} parts. The other parts hold the organised transcript. "
-                "Press Remake in My notes to try those parts again."), ""]
+                "Press Remake in My notes to write only those parts. The finished ones are kept."), ""]
         for w in m.warnings:
             out += [f"> {w}", ""]
         if top:

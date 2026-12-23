@@ -19,7 +19,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import doubts, media, ocr, slides as slides_mod, transcribe as tr, voice
+from . import coverage, doubts, media, ocr, slides as slides_mod, transcribe as tr, voice
 from .config import Settings
 from .model import Bookmark, Material, Segment, Slide, fmt_time
 from .progress import Progress
@@ -45,6 +45,7 @@ class Ingestor:
         self.m = Material()
         self._ffmpeg: str | None = None
         self._slide_index = 1
+        self._heard = 0.0            # length of the sound read last, in seconds
 
     # ------------------------------------------------------------ helpers
     @property
@@ -69,6 +70,7 @@ class Ingestor:
     def _speech(self, src: Path, speaker: str, offset: float = 0.0) -> list[Segment]:
         wav = self.work / f"{src.stem}_{speaker.lower().replace(' ', '_')}.wav"
         media.extract_audio(src, wav, self.ffmpeg)
+        self._heard = media.probe(wav, self.ffmpeg).duration
         if speaker == "Me" and media.is_silent(wav, self.ffmpeg):
             self.p.info("Your mic track is silent, so it is skipped.")
             return []
@@ -76,8 +78,7 @@ class Ingestor:
             self.m.warnings.append("Speech to text skipped because faster-whisper is not installed.")
             self.p.warn("Speech to text is not installed. Run: pip install faster-whisper")
             return []
-        probe = media.probe(wav, self.ffmpeg)
-        segs = tr.transcribe(wav, speaker, self.s.whisper_model, self.s.language, self.p, probe.duration)
+        segs = tr.transcribe(wav, speaker, self.s.whisper_model, self.s.language, self.p, self._heard)
         if self.s.diarize and speaker != "Me":
             segs = tr.diarize(wav, segs, self.p)
         for s in segs:
@@ -117,7 +118,7 @@ class Ingestor:
         self.p.step(f"Reading {path.name}")
         try:
             if ext in AUDIO:
-                self.m.segments.extend(self._safe_speech(path, "Speaker"))
+                self._add_sound(path)
             elif ext in VIDEO:
                 self._add_video(path)
             elif ext == ".pdf":
@@ -140,7 +141,7 @@ class Ingestor:
                 if pr.has_video:
                     self._add_video(path)
                 elif pr.has_audio:
-                    self.m.segments.extend(self._speech(path, "Speaker"))
+                    self._add_sound(path)
                 else:
                     raise ValueError("unknown file type")
         except Exception as exc:  # keep going with the other files
@@ -168,13 +169,16 @@ class Ingestor:
         screen = folder / files.get("screen", "screen.webm")
         segs: list[Segment] = []
         meeting_segs: list[Segment] = []
+        length = float(info.get("duration") or 0)
         if meeting.exists():
             self.p.step("Turning meeting speech into text", 15)
             meeting_segs = self._safe_speech(meeting, "Meeting")
+            length = max(length, self._heard)
             segs.extend(meeting_segs)
         if mic.exists():
             self.p.step("Turning your own questions and answers into text", 30)
             mine = self._safe_speech(mic, "Me")
+            length = max(length, self._heard)
             spans = [(float(sp.get("start", 0)), float(sp.get("end") or 1e9)) for sp in info.get("voiceSpans", [])]
             if info.get("micMode") == "auto":
                 # Keep what you said to the meeting, drop side talk (see voice.py).
@@ -191,6 +195,10 @@ class Ingestor:
             segs.extend(mine)
         segs.sort(key=lambda s: s.start)
         self.m.segments.extend(segs)
+        self.m.tracks.append(coverage.track(info.get("title") or folder.name, segs, length))
+        sound = meeting if meeting.exists() else mic
+        if sound.exists():
+            self.m.media.append({"path": str(sound.resolve())})
         if screen.exists():
             self.p.step("Finding slides in the screen recording", 40)
             self._video_slides(screen)
@@ -223,6 +231,7 @@ class Ingestor:
 
     def _safe_speech(self, path: Path, speaker: str) -> list[Segment]:
         """Speech to text that reports a problem instead of stopping the run."""
+        self._heard = 0.0
         try:
             return self._speech(path, speaker)
         except Exception as exc:
@@ -235,9 +244,20 @@ class Ingestor:
     def _add_video(self, path: Path) -> None:
         pr = media.probe(path, self.ffmpeg)
         if pr.has_audio:
-            self.m.segments.extend(self._safe_speech(path, "Speaker"))
+            self._add_sound(path)
         if pr.has_video:
             self._video_slides(path)
+
+    def _add_sound(self, path: Path, link: str = "", name: str = "") -> None:
+        """Speech from one audio or video file. `link` is the page of a downloaded web video."""
+        segs = self._safe_speech(path, "Speaker")
+        self.m.segments.extend(segs)
+        self._remember(name or path.name, segs, self._heard, {"url": link} if link else {"path": str(path.resolve())})
+
+    def _remember(self, name: str, segs: list[Segment], length: float, where: dict) -> None:
+        """Keeps what the receipt and the "hear this" links need."""
+        self.m.tracks.append(coverage.track(name, segs, length))
+        self.m.media.append(where)
 
     def _add_pdf(self, path: Path) -> None:
         import pymupdf as fitz
@@ -491,6 +511,8 @@ class Ingestor:
         if len(segs) >= 3:
             self.p.step("Using the video's own captions (no speech to text needed)")
             self.m.segments.extend(segs)
+            self._remember(info.get("title") or url, segs, float(info.get("duration") or 0),
+                           {"url": info.get("webpage_url") or url})
 
         # 3. Picture (and sound)
         page = info.get("webpage_url") or url
@@ -530,7 +552,7 @@ class Ingestor:
             return
         pr = media.probe(video, self.ffmpeg)
         if len(segs) < 3 and pr.has_audio:
-            self.m.segments.extend(self._safe_speech(video, "Speaker"))
+            self._add_sound(video, link=page, name=info.get("title") or url)
         if pr.has_video:
             self._video_slides(video)
 

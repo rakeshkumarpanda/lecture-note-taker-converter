@@ -1,8 +1,12 @@
 """Speech to text with Whisper, running on the user's own computer."""
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -14,17 +18,44 @@ class TranscribeError(RuntimeError):
     pass
 
 
-def pick_model(name: str) -> str:
-    if name and name != "auto":
-        return name
+CARD_MEMORY_MB = 6000     # graphics memory the large model needs, with room for the screen
+
+
+def cards_found() -> int:
+    """Graphics cards the speech engine itself can use. It does not need torch for this."""
     try:
-        import torch  # type: ignore
-        if torch.cuda.is_available():
-            return "large-v3"
+        import ctranslate2  # type: ignore
+        return int(ctranslate2.get_cuda_device_count())
     except Exception:
-        pass
-    cpus = os.cpu_count() or 2
-    return "small" if cpus >= 8 else "base"
+        return 0
+
+
+def card_memory_mb() -> int | None:
+    """Memory of the first graphics card, or None when it cannot be read."""
+    try:
+        proc = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                              capture_output=True, text=True, timeout=15,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return int(proc.stdout.split()[0])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def small_model() -> str:
+    return "small" if (os.cpu_count() or 2) >= 8 else "base"
+
+
+def attempts(name: str, cards: int, memory: int | None) -> list[tuple[str, str, str]]:
+    """(model, device, number type) to try, best first. The last one always runs on the main processor."""
+    auto = not name or name == "auto"
+    chosen = small_model() if auto else name
+    out = []
+    if cards:
+        if auto and (memory is None or memory >= CARD_MEMORY_MB):
+            out.append(("large-v3", "cuda", "float16"))
+        out.append((chosen, "cuda", "float16"))
+    out.append((chosen, "cpu", "int8"))
+    return out
 
 
 def whisper_available() -> bool:
@@ -42,27 +73,80 @@ def transcribe(wav: str | Path, speaker: str, model_name: str = "auto", language
     except Exception as exc:  # pragma: no cover - depends on install
         raise TranscribeError("Speech to text needs faster-whisper. Run: pip install faster-whisper") from exc
 
-    name = pick_model(model_name)
-    device, compute = "cpu", "int8"
-    try:
-        import ctranslate2  # type: ignore
-        if ctranslate2.get_cuda_device_count() > 0:
-            device, compute = "cuda", "float16"
-    except Exception:
-        pass
-    if progress:
-        progress.info(f"Loading speech model '{name}' on {device}. The first run downloads it once.")
-    audio = _load_wav(wav)
-    try:
-        return _run_whisper(WhisperModel, name, device, compute, audio, language, speaker, progress, duration)
-    except Exception as exc:
-        if device == "cpu":
-            raise
-        # A graphics card often lacks a library (for example cuDNN on Windows). The
-        # main processor always works, only slower.
+    cards = cards_found()
+    plan = attempts(model_name, cards, card_memory_mb() if cards else None)
+    for i, (name, device, compute) in enumerate(plan):
         if progress:
-            progress.warn(f"Speech to text on the graphics card failed ({str(exc)[:120]}). Using the main processor.")
-        return _run_whisper(WhisperModel, name, "cpu", "int8", audio, language, speaker, progress, duration)
+            where = "the graphics card" if device == "cuda" else "the main processor"
+            progress.info(f"Loading speech model '{name}' on {where}. The first run downloads it once.")
+        try:
+            if device == "cuda":
+                return _run_on_card(wav, name, compute, language, speaker, progress, duration)
+            return _run_whisper(WhisperModel, name, device, compute, _load_wav(wav), language, speaker, progress, duration)
+        except Exception as exc:
+            if i == len(plan) - 1:
+                raise
+            after = plan[i + 1]
+            if progress:
+                progress.warn(f"Speech to text with '{name}' on the graphics card failed ({str(exc)[:120]}). "
+                              f"Using '{after[0]}' on {'the graphics card' if after[1] == 'cuda' else 'the main processor'}.")
+    raise TranscribeError("Speech to text did not run.")  # not reached: the last attempt returns or raises
+
+
+def _run_on_card(wav, name, compute, language, speaker, progress, duration) -> list[Segment]:
+    """Runs in a second process. A missing graphics library or too little memory can close the
+    whole program without an error, and then only that second process is lost."""
+    job = json.dumps({"wav": str(wav), "name": name, "compute": compute, "language": language, "duration": duration})
+    start = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "lecturenotes"]
+    proc = subprocess.Popen([*start, "speech-on-card", job], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace",
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    errors: list[str] = []
+    reader = threading.Thread(target=lambda: errors.extend(proc.stderr), daemon=True)
+    reader.start()
+    out: list[Segment] = []
+    finished, problem = False, ""
+    try:
+        for line in proc.stdout:
+            try:
+                ev = json.loads(line)
+            except ValueError:
+                continue
+            if "text" in ev:
+                out.append(Segment(ev["start"], ev["end"], ev["text"], speaker))
+                if progress and duration:
+                    progress.info(f"Transcribed {int(ev['end'])}s of {int(duration)}s ({speaker})")
+            finished = finished or bool(ev.get("finished"))
+            problem = ev.get("error") or problem
+        proc.wait()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+    reader.join(timeout=5)
+    if not finished:
+        lines = [line.strip() for line in errors if line.strip()]
+        raise TranscribeError(problem or (lines[-1] if lines else f"it closed with code {proc.returncode}"))
+    return out
+
+
+def speech_on_card(job: str) -> int:
+    """The second process. Prints one JSON line for each stretch of speech."""
+    from faster_whisper import WhisperModel
+
+    j = json.loads(job)
+
+    def say(**ev) -> None:
+        print(json.dumps(ev), flush=True)      # fails when the app was closed, which ends this process too
+    try:
+        _run_whisper(WhisperModel, j["name"], "cuda", j["compute"], _load_wav(j["wav"]), j["language"], "", None,
+                     j["duration"], each=lambda s: say(start=s.start, end=s.end, text=s.text))
+    except BrokenPipeError:
+        os._exit(1)
+    except Exception as exc:
+        say(error=str(exc)[:300] or type(exc).__name__)
+        return 1
+    say(finished=True)
+    return 0
 
 
 def _load_model(WhisperModel, name, device, compute, progress):
@@ -82,7 +166,7 @@ def _load_model(WhisperModel, name, device, compute, progress):
             time.sleep(wait)
 
 
-def _run_whisper(WhisperModel, name, device, compute, audio, language, speaker, progress, duration):
+def _run_whisper(WhisperModel, name, device, compute, audio, language, speaker, progress, duration, each=None):
     model = _load_model(WhisperModel, name, device, compute, progress)
     seg_iter, info = model.transcribe(
         audio,
@@ -98,6 +182,8 @@ def _run_whisper(WhisperModel, name, device, compute, audio, language, speaker, 
         if not text:
             continue
         out.append(Segment(start=float(s.start), end=float(s.end), text=text, speaker=speaker))
+        if each:
+            each(out[-1])
         if progress and total:
             progress.info(f"Transcribed {int(s.end)}s of {int(total)}s ({speaker})")
     return out

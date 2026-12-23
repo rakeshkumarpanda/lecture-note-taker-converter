@@ -250,8 +250,7 @@ SHEET TO SHORTEN
 """
 
 
-def wrapup_prompt(title_hint: str, section_digest: str, depth: str, notes_language: str) -> str:
-    quiz = {"quick": "five", "standard": "eight", "deep": "ten"}.get(depth, "ten")
+def wrapup_prompt(title_hint: str, notes: str, notes_language: str) -> str:
     lang = "" if notes_language.lower() == "english" else f"Write in {notes_language}.\n"
     return f"""{ROLE}
 
@@ -259,7 +258,7 @@ def wrapup_prompt(title_hint: str, section_digest: str, depth: str, notes_langua
 
 {FORMAT}
 
-{lang}Below are the headings and opening lines of the study notes already written for a lecture.
+{lang}Below are the study notes already written for a lecture. Long parts may be cut.
 {('The user called it: ' + title_hint) if title_hint else ''}
 
 Write the parts that go around those notes, in exactly this order:
@@ -272,26 +271,49 @@ TITLE: <a short, clear title for the whole lecture, on the first line, plain tex
   Every key formula from the notes in one place, each with a one-line meaning. Leave this out if there are none.
 ## Glossary
   A table: Term | Meaning in plain words. Cover every technical term in the notes.
-## Self-test quiz
-  {quiz} questions that test real understanding, mixed easy to hard, each with its answer inside
-  <details><summary>Show answer</summary> ... </details>.
 ## Where to go next
   Related topics to study next and trusted references (books, courses, official docs). Give links only when
   you are sure they exist.
 
 NOTES SO FAR
-{section_digest}
+{notes}
 """
 
 
-def flashcards_prompt(notes_digest: str) -> str:
-    return f"""From these study notes, write 20 to 40 flashcards that test the most important ideas.
-Plain, simple English. One fact or idea per card.
-Output only lines in the form: question<TAB>answer
-No numbering, no header, no other text.
+def study_prompt(notes: str, cards: int, quiz: int) -> str:
+    return f"""From the study notes below, write about {cards} flashcards and {quiz} quiz questions.
 
-NOTES
-{notes_digest}
+{PLAIN_ENGLISH}
+
+Rules:
+- Cover every topic in the notes, not only the first ones. Test the ideas, formulas and steps that matter most.
+- Use only facts that are in the notes. Each card and question must make sense on its own.
+- Do not name any person from the class, and do not write about who asked what.
+- A flashcard holds one fact or idea.
+- A quiz question has four choices and exactly one right answer. The wrong choices are mistakes a student could
+  really make. Mix easy and hard, and do not always put the right answer in the same place.
+- Work out every answer again before you write it down.
+- Maths inline as $x^2$. No pictures, tables or headings.
+- Write in the same language as the notes. Keep the capital words and the === lines in English, exactly as shown.
+
+Output only entries in this format:
+=== CARD
+TOPIC: <the "## " heading it belongs to, copied word for word>
+Q: <question>
+A: <answer>
+
+=== QUIZ
+TOPIC: <the "## " heading it belongs to, copied word for word>
+Q: <question>
+A: <choice>
+B: <choice>
+C: <choice>
+D: <choice>
+ANSWER: <the letter of the right choice>
+WHY: <one or two sentences on why it is right>
+
+NOTES TO TEST
+{notes}
 """
 
 
