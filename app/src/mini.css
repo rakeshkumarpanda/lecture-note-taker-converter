@@ -26,6 +26,8 @@ button:hover { background: #5f6368; }
 .paused #pause { background: #fdd663; color: #202124; font-weight: 600; }
 .ghost { background: none; color: #bdc1c6; padding: 7px 6px; }
 #ask { min-width: 68px; white-space: nowrap; }
+.quiet { height: 30px; padding: 0 12px; color: #fdd663; font-weight: 600; white-space: nowrap; }
+.quiet.hidden { display: none; }
 .ask-row { display: flex; gap: 8px; padding: 0 12px 12px; }
 .ask-row.hidden { display: none; }
 .ask-row input { flex: 1; min-width: 0; font: inherit; font-size: 14px; padding: 8px 10px; border-radius: 6px; border: 1px solid #5f6368;

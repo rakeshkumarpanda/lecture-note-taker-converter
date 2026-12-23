@@ -5,6 +5,7 @@ const {
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { execFile } = require('child_process');
 
 const { Settings } = require('./lib/settings');
@@ -12,6 +13,7 @@ const { Engine } = require('./lib/engine');
 const { Store } = require('./lib/store');
 const { htmlToPdf, countPages } = require('./lib/pdf');
 const { captureLink, cancelCapture } = require('./lib/playback');
+const { readMoments, webAt, playable } = require('./lib/moments');
 const { Tools, TOOLS } = require('./lib/tools');
 
 const HOTKEYS = { mic: 'CommandOrControl+Shift+M', bookmark: 'CommandOrControl+Shift+B', question: 'CommandOrControl+Shift+D' };
@@ -126,12 +128,20 @@ function setTrayRecording(on) {
 
 // A small bar that floats above the meeting window, so the voice switch is
 // always one click away without leaving the call.
-const BAR = { width: 600, height: 64, askHeight: 112 };
+const BAR = { width: 600, height: 64, ask: 48, quiet: 30 };
+const barShows = { ask: false, quiet: false };
+function layoutBar() {
+  if (!miniBar || miniBar.isDestroyed()) return;
+  const [x, y] = miniBar.getPosition();
+  const height = BAR.height + (barShows.ask ? BAR.ask : 0) + (barShows.quiet ? BAR.quiet : 0);
+  if (miniBar.getSize()[1] !== height) miniBar.setBounds({ x, y, width: BAR.width, height });
+}
 function openMiniBar() {
   if (miniBar && !miniBar.isDestroyed()) return;
   const { screen } = require('electron');
   const area = screen.getPrimaryDisplay().workArea;
   const { width, height } = BAR;
+  Object.assign(barShows, { ask: false, quiet: false });
   miniBar = new BrowserWindow({
     width, height,
     x: Math.round(area.x + (area.width - width) / 2),
@@ -169,6 +179,13 @@ async function addSlides(outDir, onEvent) {
   }
 }
 
+// Paths of the files that come with the notes.
+function outputs(done, dir) {
+  const at = (name) => (name ? path.join(dir, name) : null);
+  return { outDir: dir, html: at('notes.html'), flashcardsPath: at(done.flashcards), phonePath: at(done.phone),
+    srtPath: at((done.subtitles || []).find((f) => f.endsWith('.srt'))) };
+}
+
 async function makeNotes(inputs, title, slides = false) {
   // With slides, the notes fill the first part of the progress bar and the slides the rest.
   const share = slides ? 0.7 : 1;
@@ -176,8 +193,13 @@ async function makeNotes(inputs, title, slides = false) {
     typeof ev.percent === 'number' ? { ...ev, percent: from + ev.percent * part } : ev);
   const toWindow = scaled(0, share);
   await refreshProxy();
-  const outDir = store.newFolder('notes', title);
+  const d = settings.data;
+  const key = store.jobKey(inputs, title, [d.whisperModel, d.spokenLanguage, d.boardCapture]);
+  const started = store.unfinishedJob(key);
+  const outDir = started || store.newFolder('notes', title);
+  if (!started) store.startJob(outDir, key);
   send('engine:event', { type: 'step', message: 'Starting', percent: 0, outDir });
+  if (started) send('engine:event', { type: 'info', message: 'These notes were started before. Going on from there, without listening again.' });
   await engine.prepare();
   const needs = [];
   const onEvent = (ev) => {
@@ -187,7 +209,9 @@ async function makeNotes(inputs, title, slides = false) {
   let done;
   let firstError = null;
   try {
-    done = await engine.run(inputs, outDir, onEvent);
+    // A recording has its name saved with it.
+    done = started ? await engine.rebuild(outDir, onEvent)
+      : await engine.run(inputs, outDir, onEvent, inputs.some((i) => store.isRecording(i)) ? '' : title);
   } catch (e) {
     if (!needs.length || /Cancelled/.test(e.message)) throw e;
     firstError = e;
@@ -209,7 +233,7 @@ async function makeNotes(inputs, title, slides = false) {
     }
     if (replaced.some((x, i) => x !== inputs[i])) {
       send('engine:event', { type: 'step', message: 'Making the notes from the played video', percent: 5 });
-      done = await engine.run(replaced, outDir, toWindow);
+      done = await engine.run(replaced, outDir, toWindow, title);
     } else if (firstError) {
       throw firstError;
     }
@@ -220,10 +244,8 @@ async function makeNotes(inputs, title, slides = false) {
   const result = {
     ...done,
     ...deck,
-    outDir,
+    ...outputs(done, outDir),
     pdf,
-    html: path.join(outDir, 'notes.html'),
-    flashcardsPath: done.flashcards ? path.join(outDir, done.flashcards) : null,
   };
   notify('Your notes are ready', done.title || 'Lecture notes');
   return result;
@@ -262,11 +284,31 @@ async function makePdf(outDir) {
       return pdf;
     } catch (e) {
       if (attempt === 2) {
-        send('engine:event', { type: 'warning', message: `The PDF could not be made (${e.message}). Press "Open notes" to read them, or make the PDF again from My notes.` });
+        send('engine:event', { type: 'warning', message: `The PDF could not be made (${e.message}). Press "Open notes" and then "Open in browser" to read and print them, or make the PDF again from My notes.` });
       }
     }
   }
   return null;
+}
+
+// ------------------------------------------------------------ notes window
+// Notes open in the app's own window, where each topic, slide and question can play
+// its moment of the recording. "Open in browser" is one click away.
+const viewers = new Map(); // window contents id -> { file, folder }
+function openViewer(file, folder = null) {
+  if (!fs.existsSync(file)) return false;
+  const view = new BrowserWindow({
+    width: 1000, height: 860, title: 'Notes', icon: path.join(__dirname, 'src', 'icon.png'), autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'lib', 'viewer-preload.js'), contextIsolation: true, sandbox: true },
+  });
+  const id = view.webContents.id;
+  viewers.set(id, { file, folder });
+  view.on('closed', () => viewers.delete(id));
+  const outside = (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); };
+  view.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
+  view.webContents.on('will-navigate', (e, url) => { e.preventDefault(); outside(url); });
+  view.loadFile(file);
+  return view;
 }
 
 // ------------------------------------------------------------ app
@@ -373,7 +415,7 @@ function runSmokeTest() {
       };
       await wait(1500);
       await shot('1-record');
-      await js("document.querySelector('#consent').click(); document.querySelector('#rec-slides').click(); document.querySelector('#rec-title').value = 'Smoke test';");
+      await js("document.querySelector('#consent').click(); if (!document.querySelector('#rec-slides').checked) document.querySelector('#rec-slides').click(); document.querySelector('#rec-title').value = 'Smoke test';");
       const mode = process.env.LNC_SMOKE_MIC || 'hotkey';
       await js(`document.querySelector('input[name=mic][value=${mode}]').click()`);
       await js("document.querySelector('#rec-start').click()");
@@ -439,6 +481,19 @@ function runSmokeTest() {
       if (word !== 'Paused' || barWord !== 'Resume' || held !== after || wordAfter !== 'Recording' || ran < after + 1.5) {
         throw new Error('pause did not work');
       }
+      // The warning for a long silence shows in the window and makes the bar taller.
+      await js('SoundWatch.prototype.realUpdate = SoundWatch.prototype.update; SoundWatch.prototype.update = () => 130; true');
+      await wait(900);
+      const quiet = await js("document.querySelector('#rec-quiet').textContent");
+      const quietBar = bar ? [await bar("document.getElementById('quiet').textContent"), miniBar.getSize()[1]] : [quiet, 0];
+      if (bar && process.env.LNC_SCREENSHOTS) {
+        fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, '2g-quiet-bar.png'), (await miniBar.webContents.capturePage()).toPNG());
+      }
+      await js('SoundWatch.prototype.update = SoundWatch.prototype.realUpdate; true');
+      await wait(900);
+      console.log(`SMOKE quiet="${quiet}" bar=${JSON.stringify(quietBar)} then ${bar ? miniBar.getSize()[1] : 0}`);
+      if (!quiet || quietBar[0] !== quiet || (bar && (quietBar[1] <= BAR.height || miniBar.getSize()[1] >= quietBar[1]))) throw new Error('the sound warning did not show');
+      const stoppedAt = await clock();
       await js("document.querySelector('#rec-stop').click()");
       for (let i = 0; i < 480; i++) {
         const done = await js("!document.querySelector('#prog-done').classList.contains('hidden') || !document.querySelector('#prog-close').classList.contains('hidden')");
@@ -477,12 +532,13 @@ function runSmokeTest() {
       ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer'
         && Array.isArray(sess.voiceSpans) && sess.voiceSpans.length === 1 && sess.voiceSpans[0].end > sess.voiceSpans[0].start
         && Boolean(sess.files && sess.files.mic);
-      console.log(`SMOKE duration=${sess.duration} recorder=${ran}`);
-      ok = ok && Math.abs(sess.duration - ran) < 1;
+      console.log(`SMOKE duration=${sess.duration} recorder=${stoppedAt}`);
+      ok = ok && Math.abs(sess.duration - stoppedAt) < 1;
       const md = lib[0] ? fs.readFileSync(lib[0].markdown, 'utf8') : '';
       console.log(`SMOKE doubts=${JSON.stringify(sess.doubts)}`);
       ok = ok && sess.doubts.length === (bar ? 3 : 1) && sess.doubts.every((d) => d.time > 0)
         && md.includes('## Your questions') && md.includes(`my-question-${sess.doubts.length}`);
+      ok = (await smokeViewers(lib[0], js, wait)) && ok;
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -490,6 +546,37 @@ function runSmokeTest() {
       app.exit(1);
     }
   });
+}
+
+// The notes window plays a moment of the recording, and the sample opens and draws its formulas.
+async function smokeViewers(note, js, wait) {
+  const opened = async (call, name) => {
+    await js(call);
+    const id = [...viewers.keys()].pop();
+    const view = BrowserWindow.getAllWindows().find((w) => w.webContents.id === id);
+    const run = (code) => view.webContents.executeJavaScript(code, true);
+    for (let i = 0; i < 60 && !(await run('window.__notesReady === true').catch(() => false)); i++) await wait(250);
+    await wait(500);
+    const shot = async (n) => {
+      if (process.env.LNC_SCREENSHOTS) fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, `${n}.png`), (await view.webContents.capturePage()).toPNG());
+    };
+    await shot(name);
+    return { view, run, shot };
+  };
+  const notes = await opened(`api.openNotes(${JSON.stringify(note.folder)})`, '5-notes-window');
+  const hear = await notes.run("document.querySelectorAll('.lnc-hear').length");
+  await notes.run("[...document.querySelectorAll('.lnc-hear')].pop().click()");
+  await wait(2500);
+  const [at, length] = await notes.run("(() => { const a = document.querySelector('audio'); return a ? [a.currentTime, a.duration] : [0, 0]; })()");
+  await notes.shot('5b-playing');
+  notes.view.close();
+  const sample = await opened('api.openSample()', '6-sample');
+  const [maths, drawn, bars] = await sample.run("[document.querySelectorAll('.katex').length, document.querySelectorAll('pre.mermaid svg').length, document.querySelectorAll('.lnc-bar').length]");
+  sample.view.close();
+  console.log(`SMOKE hear buttons=${hear} at=${at} of ${length}; sample maths=${maths} diagrams=${drawn}`);
+  console.log(`SMOKE receipt=${JSON.stringify(note.receipt)} phone=${Boolean(note.phone)} srt=${note.srt}`);
+  return hear >= 4 && at > 0.5 && length > 5 && maths > 5 && drawn === 2 && bars === 0
+    && Boolean(note.receipt) && note.receipt.recorded > 5 && Boolean(note.phone) && fs.existsSync(note.phone);
 }
 
 // ------------------------------------------------------------ IPC
@@ -753,8 +840,8 @@ ipcMain.on('mini:action', (_e, action) => {
 ipcMain.on('mini:question', (_e, q) => send('bar:question', q));
 ipcMain.on('mini:ask-open', (_e, open) => {
   if (!miniBar || miniBar.isDestroyed()) return;
-  const [x, y] = miniBar.getPosition();
-  miniBar.setBounds({ x, y, width: BAR.width, height: open ? BAR.askHeight : BAR.height });
+  barShows.ask = Boolean(open);
+  layoutBar();
   // Give the keyboard back to the meeting window. A Mac panel never took the app's focus.
   if (!open && process.platform !== 'darwin') miniBar.blur();
 });
@@ -763,6 +850,8 @@ ipcMain.on('rec:state', (_e, st) => {
   const changed = Boolean(st.micOn) !== micOnState || Boolean(st.paused) !== pausedState;
   micOnState = Boolean(st.micOn);
   pausedState = Boolean(st.paused);
+  barShows.quiet = Boolean(st.quiet);
+  layoutBar();
   if (miniBar && !miniBar.isDestroyed()) miniBar.webContents.send('rec:state', st);
   if (changed && store && store.rec) setTrayRecording(true);
 });
@@ -783,8 +872,7 @@ ipcMain.handle('notes:remake', async (_e, folder) => {
     await engine.prepare();
     const done = await engine.rebuild(folder, (ev) => send('engine:event', ev));
     const pdf = await makePdf(folder);
-    return { ok: true, result: { ...done, outDir: folder, pdf, html: path.join(folder, 'notes.html'),
-      flashcardsPath: done.flashcards ? path.join(folder, done.flashcards) : null } };
+    return { ok: true, result: { ...done, ...outputs(done, folder), pdf } };
   } catch (e) {
     return { ok: false, error: e.message, code: e.code };
   }
@@ -833,6 +921,38 @@ ipcMain.handle('notes:sheet', (_e, folder, kind) => {
   const key = `${kind}:${folder}`;
   if (!sheetJobs.has(key)) sheetJobs.set(key, makeSheet(folder, kind).finally(() => sheetJobs.delete(key)));
   return sheetJobs.get(key);
+});
+ipcMain.handle('notes:open', (_e, folder) => Boolean(openViewer(path.join(folder, 'notes.html'), folder)));
+ipcMain.handle('sample:open', () => Boolean(openViewer(path.join(__dirname, 'src', 'sample', 'notes.html'))));
+ipcMain.handle('viewer:moments', (e) => {
+  const v = viewers.get(e.sender.id);
+  const m = v && v.folder ? readMoments(v.folder) : null;
+  return {
+    // The sample sits inside the app's own archive, which a browser cannot read.
+    browser: Boolean(v && v.folder),
+    moments: m && { topics: m.topics || {}, slides: m.slides || {}, questions: m.questions || {}, web: Boolean(m.media.url) },
+  };
+});
+ipcMain.handle('viewer:sound', async (e) => {
+  const v = viewers.get(e.sender.id);
+  const m = v && v.folder ? readMoments(v.folder) : null;
+  if (!m || !m.media.path) return { ok: false, error: 'There is no recording for these notes.' };
+  try {
+    return { ok: true, url: pathToFileURL(await playable(v.folder, m.media)).href };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('viewer:web', (e, seconds) => {
+  const v = viewers.get(e.sender.id);
+  const m = v && v.folder ? readMoments(v.folder) : null;
+  const url = m && webAt(m.media.url, Number(seconds) || 0);
+  if (url) shell.openExternal(url);
+  return Boolean(url);
+});
+ipcMain.handle('viewer:browser', (e) => {
+  const v = viewers.get(e.sender.id);
+  return v && v.folder ? shell.openPath(v.file) : false;
 });
 ipcMain.handle('recordings:list', () => store.recordings());
 // Removing notes or a recording moves its folder to the Trash (Recycle Bin on

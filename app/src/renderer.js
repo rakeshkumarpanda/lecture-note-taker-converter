@@ -361,6 +361,7 @@ async function showWelcome() {
   }
   renderAiCards();
 }
+$('#welcome-sample').onclick = () => api.openSample();
 $('#welcome-perm-btn').onclick = () => api.openPrivacy();
 $('#welcome-done').onclick = async () => {
   await api.setSettings({ welcomed: true });
@@ -451,7 +452,7 @@ let lastMicLevel = 0;
 function pushState() {
   const rec = state.recorder;
   api.pushState(rec
-    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), paused: rec.paused, elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
+    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), paused: rec.paused, quiet: state.quiet, elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
     : { recording: false, micOn: false, hasMic: false, elapsed: 0, micLevel: 0 });
 }
 
@@ -487,15 +488,31 @@ function applyRecMode() {
 }
 document.querySelectorAll('input[name=recmode]').forEach((r) => r.addEventListener('change', applyRecMode));
 
+// Says so when nothing has been heard for a long time, here and on the floating bar.
+function checkSound(rec, silent) {
+  let text = '';
+  if (silent && !rec.hasMeetingAudio) text = 'The computer sound is not being recorded.';
+  else if (silent) text = `No meeting sound for ${plural(Math.floor(silent / 60), 'minute')}. Check it if the class is still talking.`;
+  if (text === state.quiet) return;
+  state.quiet = text;
+  $('#rec-quiet').textContent = text;
+  $('#rec-quiet').classList.toggle('hidden', !text);
+  pushState();
+}
+
 async function startRecording() {
   // A video playing on this computer needs no mic at all.
   const playback = recMode() === 'playback';
   const micMode = playback ? 'off' : ((document.querySelector('input[name=mic]:checked') || {}).value || 'auto');
   state.micMode = micMode;
   state.recMode = recMode();
+  const watch = new SoundWatch();
+  state.quiet = '';
   const rec = new LectureRecorder({
     onLevel: (m, mic) => {
       lastMicLevel = mic;
+      // With "Always include my mic" the class may be in the room, so the mic counts too.
+      checkSound(rec, watch.update(micMode === 'always' ? Math.max(m, mic) : m, rec.paused, performance.now() / 1000));
       $('#meter-meeting').style.width = `${Math.round(m * 100)}%`;
       $('#meter-mic').style.width = `${Math.round(mic * 100)}%`;
     },
@@ -518,6 +535,7 @@ async function startRecording() {
       : 'You can minimise this window. Recording keeps going in the background.';
     setMicButton();
     showPaused();
+    $('#rec-quiet').classList.add('hidden');
     state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); pushState(); }, 400);
     if (!r.hasMeetingAudio) {
       toast('Computer sound could not be recorded on this system. Only the screen and your mic are recorded.', 7000);
@@ -752,6 +770,15 @@ function finishRun(r) {
   } else {
     $('#prog-summary').textContent = `${parts.join(', ')}. ${who}${res.deck ? ` ${plural(res.deckSlides, 'teaching slide')} made.` : ''}`;
   }
+  const receipt = $('#receipt');
+  receipt.replaceChildren(...(r.kind === 'slides' ? [] : receiptLines(res.receipt)).map((line) => {
+    const li = document.createElement('li');
+    li.textContent = line.text;
+    if (line.bad) li.className = 'bad';
+    return li;
+  }));
+  $('#dl-phone').classList.toggle('hidden', !res.phonePath);
+  $('#dl-srt').classList.toggle('hidden', !res.srtPath);
   $('#dl-deck').classList.toggle('hidden', !res.deck);
   $('#open-deck').classList.toggle('hidden', !res.deck);
   $('#open-html').classList.toggle('hidden', !res.html);
@@ -769,11 +796,19 @@ $('#dl-pdf').onclick = () => state.lastResult && api.saveAs(state.lastResult.pdf
 for (const kind of ['summary', 'cheatsheet']) {
   $(`#dl-${kind}`).onclick = (e) => state.lastResult && downloadSheet(state.lastResult.outDir, state.lastResult.title, kind, e.currentTarget);
 }
-$('#open-html').onclick = () => state.lastResult && api.open(state.lastResult.html);
+$('#open-html').onclick = () => state.lastResult && api.openNotes(state.lastResult.outDir);
+$('#dl-phone').onclick = () => state.lastResult && savePhonePack(state.lastResult.phonePath, state.lastResult.title);
+$('#dl-srt').onclick = () => state.lastResult && api.saveAs(state.lastResult.srtPath, `${fileTitle(state.lastResult.title)}.srt`);
 $('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
 $('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf || state.lastResult.html || state.lastResult.deck);
 $('#dl-deck').onclick = () => state.lastResult && api.saveAs(state.lastResult.deck, deckName(state.lastResult.title));
 $('#open-deck').onclick = () => state.lastResult && openDeck(state.lastResult.deck);
+
+function fileTitle(title) { return (title || 'notes').replace(/[\\/:*?"<>|]+/g, ''); }
+async function savePhonePack(file, title) {
+  const r = await api.saveAs(file, `${fileTitle(title)} - phone pack.html`);
+  if (r.ok) toast('Saved. Send this file to your phone, for example by email or Google Drive, and open it there in the browser.', 9000);
+}
 
 // ------------------------------------------------------------ summary and cheatsheet
 const SHEET_NAMES = { summary: 'Summary', cheatsheet: 'Cheatsheet' };
@@ -806,14 +841,16 @@ async function loadLibrary() {
   const box = $('#library');
   const items = await api.library($('#lib-search').value);
   if (!items.length) {
-    box.innerHTML = '<p class="muted">No notes yet. Record a class or add files to make your first notes.</p>';
+    box.innerHTML = '<p class="muted">No notes yet. Record a class or add files to make your first notes.</p><button class="ghost" id="lib-sample">See sample notes</button>';
+    $('#lib-sample').onclick = () => api.openSample();
     return;
   }
   box.innerHTML = '';
   for (const it of items) {
     const card = document.createElement('div');
     card.className = 'note-card';
-    const meta = [new Date(it.created).toLocaleString(), it.slides ? plural(it.slides, 'slide') : '', it.questions ? plural(it.questions, 'question') : '']
+    const meta = [new Date(it.created).toLocaleString(), it.slides ? plural(it.slides, 'slide') : '', it.questions ? plural(it.questions, 'question') : '',
+      it.receipt && it.receipt.recorded >= 60 ? `covers ${Math.round(it.receipt.covered / 60)} of ${Math.round(it.receipt.recorded / 60)} min` : '']
       .filter(Boolean).join(' · ');
     card.innerHTML = `<div class="info"><h4>${esc(it.title || it.name)}</h4><div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
     const actions = card.querySelector('.actions');
@@ -821,18 +858,20 @@ async function loadLibrary() {
     btn('Download PDF', async () => {
       let pdf = it.pdf;
       if (!pdf) pdf = await api.pdfAgain(it.folder);
-      if (!pdf) { toast('The PDF could not be made. Press Open and print the notes from your browser instead.', 7000); return; }
+      if (!pdf) { toast('The PDF could not be made. Press Open, then Open in browser, and print the notes from there.', 7000); return; }
       api.saveAs(pdf, `${(it.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
     }, 'primary');
     btn('Summary', (e) => downloadSheet(it.folder, it.title, 'summary', e.currentTarget));
     btn('Cheatsheet', (e) => downloadSheet(it.folder, it.title, 'cheatsheet', e.currentTarget));
-    btn('Open', () => api.open(it.html));
+    btn('Open', () => api.openNotes(it.folder));
+    if (it.phone) btn('Phone pack', () => savePhonePack(it.phone, it.title));
     if (it.deck) {
       btn('Open slides', () => openDeck(it.deck));
       btn('Download slides', () => api.saveAs(it.deck, deckName(it.title)));
     } else btn('Make slides', () => makeSlides(it));
     btn('Ask', () => openAsk(it));
     if (it.flashcards) btn('Flashcards', () => api.saveAs(it.flashcards, 'flashcards.txt'));
+    if (it.srt) btn('Subtitles', () => api.saveAs(it.srt, `${fileTitle(it.title)}.srt`));
     btn('Markdown', () => api.saveAs(it.markdown, 'notes.md'));
     btn('Remake', () => remake(it.folder), 'link');
     if (it.deck) btn('Make slides again', () => makeSlides(it), 'link');

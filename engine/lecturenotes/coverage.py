@@ -9,6 +9,8 @@ QUIET = 60.0             # a stretch without speech counts as a gap from this ma
 def gaps(segments: list[Segment], length: float) -> list[list[float]]:
     """Stretches of at least QUIET seconds in which no speech was found."""
     out: list[list[float]] = []
+    if not segments:
+        return [[0.0, round(length, 1)]] if length else []
     pos = 0.0
     for s in sorted(segments, key=lambda s: s.start):
         if s.start - pos >= QUIET:

@@ -176,8 +176,9 @@ class Engine {
     });
   }
 
-  run(inputs, outDir, onEvent) {
+  run(inputs, outDir, onEvent, title = '') {
     const args = ['process', ...inputs, '-o', outDir, '--json'];
+    if (title) args.push(`--title=${title}`);
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._stream(args, onEvent);
   }

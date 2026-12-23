@@ -30,6 +30,7 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
     if material is None:
         progress.step("Reading your files and recording", 2)
         material = ingest(inputs, out, settings, progress)
+        material.title_hint = title or material.title_hint
     if not (material.segments or material.slides or material.documents):
         raise SystemExit("Nothing could be read from the inputs. The reasons are listed above.")
 

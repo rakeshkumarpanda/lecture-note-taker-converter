@@ -64,6 +64,7 @@
         </div>
         <p id="rec-live-help" class="muted">You can minimise this window. Recording keeps going in the background.</p>
         <p id="rec-paused-help" class="paused-help hidden">Nothing is being recorded now. Press <b>Resume</b> to continue in the same recording.</p>
+        <p id="rec-quiet" class="paused-help hidden" role="status"></p>
         <div class="meters">
           <div><span>Meeting sound</span><div class="meter"><div id="meter-meeting"></div></div></div>
           <div><span>Your mic</span><div class="meter"><div id="meter-mic"></div></div></div>
@@ -210,6 +211,7 @@
       <ul id="prog-log" class="log"></ul>
       <div id="prog-done" class="hidden">
         <p id="prog-summary"></p>
+        <ul id="receipt" class="receipt"></ul>
         <div class="row">
           <button id="dl-pdf" class="primary big">Download PDF</button>
           <button id="dl-deck" class="primary big hidden">Download slides</button>
@@ -217,7 +219,9 @@
           <button id="dl-summary" class="ghost" title="The whole lecture in 5 pages or less">Summary PDF</button>
           <button id="dl-cheatsheet" class="ghost" title="Formulas and key facts in 3 pages or less">Cheatsheet PDF</button>
           <button id="open-html" class="ghost">Open notes</button>
+          <button id="dl-phone" class="ghost hidden" title="Summary, cards and quiz in one file for your phone. Works without internet.">Phone pack</button>
           <button id="dl-cards" class="ghost hidden">Download flashcards</button>
+          <button id="dl-srt" class="ghost hidden" title="The words with their times, for video players">Subtitles</button>
           <button id="open-folder" class="ghost">Show folder</button>
         </div>
       </div>
@@ -260,6 +264,7 @@
         <li><strong>That is it.</strong> The speech model downloads by itself the first time you make notes. This needs internet once.</li>
       </ol>
       <div class="row sheet-foot">
+        <button id="welcome-sample" class="ghost">See sample notes</button>
         <button id="welcome-done" class="primary big">Start using the app</button>
       </div>
     </div>
@@ -282,6 +287,8 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="recorder.js"></script>
+  <script src="soundwatch.js"></script>
+  <script src="receipt.js"></script>
   <script src="renderer.js"></script>
   <script src="doubts.js"></script>
   <script src="tour.js"></script>

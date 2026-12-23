@@ -241,4 +241,5 @@ def test_receipt():
     r = receipt([t], 3, [2])
     assert r["recorded"] == 420 and r["covered"] == 200 and r["failed_parts"] == [2] and r["no_speech"] == []
     assert receipt([], 1, []) is None
-    assert receipt([track("Mute", [], 90)], 1, [])["no_speech"] == ["Mute"]
+    mute = receipt([track("Mute", [], 30)], 1, [])
+    assert mute["no_speech"] == ["Mute"] and mute["covered"] == 0

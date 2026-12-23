@@ -59,6 +59,9 @@ api.onRecState((st) => {
   time.textContent = fmt(st.elapsed);
   document.body.classList.toggle('paused', Boolean(st.paused));
   pause.textContent = st.paused ? 'Resume' : 'Pause';
+  const quiet = document.getElementById('quiet');
+  quiet.classList.toggle('hidden', !st.quiet);
+  quiet.textContent = st.quiet || '';
   pause.title = st.paused ? 'Continue in the same recording' : 'Pause for a break';
   document.getElementById('dot').title = st.paused ? 'Paused' : 'Recording';
   elapsed = st.elapsed || 0;

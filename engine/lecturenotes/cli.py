@@ -31,7 +31,7 @@ def cmd_process(args) -> int:
     s = _settings(args)
     prog = Progress(json_mode=args.json)
     try:
-        run(args.inputs, args.out, s, prog, vendor_dir=args.vendor, keep_work=args.keep_work)
+        run(args.inputs, args.out, s, prog, vendor_dir=args.vendor, keep_work=args.keep_work, title=args.title or "")
     except SystemExit as exc:
         prog.error(str(exc))
         return 2
@@ -199,6 +199,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("inputs", nargs="+")
     p.add_argument("-o", "--out", required=True)
     p.add_argument("--keep-work", action="store_true")
+    p.add_argument("--title", help="name of the lecture; empty = from the inputs, or chosen by the AI")
     common(p)
     p.set_defaults(func=cmd_process)
 

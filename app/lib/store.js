@@ -144,6 +144,9 @@ class Store {
           slides: meta.slides,
           questions: meta.questions,
           duration: meta.duration,
+          receipt: meta.receipt || null,
+          phone: meta.phone ? path.join(folder, meta.phone) : null,
+          srt: (meta.subtitles || []).includes('transcript.srt') ? path.join(folder, 'transcript.srt') : null,
         });
       } catch (_) { /* skip broken folders */ }
     }
@@ -173,6 +176,41 @@ class Store {
       try { title = JSON.parse(fs.readFileSync(path.join(real, f), 'utf8')).title || title; break; } catch (_) { /* next */ }
     }
     return { ok: true, title };
+  }
+
+  isRecording(input) {
+    return fs.existsSync(path.join(String(input || ''), 'session.json'));
+  }
+
+  // What a set of notes is made from. Two jobs with the same key read the same things.
+  jobKey(inputs, title, choices) {
+    const files = inputs.map((i) => {
+      try {
+        // A recording's own details file changes when its notes are made, so its sound and picture count.
+        const list = this.isRecording(i) ? fs.readdirSync(i).filter((f) => f.endsWith('.webm')).sort().map((f) => path.join(i, f)) : [i];
+        return [i, ...list.map((f) => { const s = fs.statSync(f); return `${path.basename(f)}:${s.size}:${Math.floor(s.mtimeMs)}`; })];
+      } catch (_) { return [i]; }
+    });
+    return JSON.stringify([files, title || '', choices || []]);
+  }
+
+  startJob(folder, key) { fs.writeFileSync(path.join(folder, 'job.json'), JSON.stringify({ key })); }
+
+  // A folder where the same notes were started, the inputs were read in full, and the
+  // run then stopped. Making the notes again goes on from there.
+  unfinishedJob(key) {
+    const dir = path.join(this.root, 'notes');
+    if (!fs.existsSync(dir)) return null;
+    for (const name of fs.readdirSync(dir).sort().reverse()) {
+      const folder = path.join(dir, name);
+      try {
+        if (fs.existsSync(path.join(folder, 'meta.json'))) continue;
+        if (JSON.parse(fs.readFileSync(path.join(folder, 'job.json'), 'utf8')).key !== key) continue;
+        const m = JSON.parse(fs.readFileSync(path.join(folder, 'material.json'), 'utf8'));
+        if (!m.warnings.length) return folder;
+      } catch (_) { /* not started by this version, or stopped before the inputs were read */ }
+    }
+    return null;
   }
 
   markNotesMade(folder, notesDir) {
