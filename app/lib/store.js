@@ -75,7 +75,7 @@ class Store {
     } catch (_) { return false; }
   }
 
-  async stopRecording({ bookmarks = [], doubts = null, micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false } = {}) {
+  async stopRecording({ bookmarks = [], doubts = null, micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false, duration = null } = {}) {
     const r = this.rec;
     if (!r) throw new Error('No recording is running.');
     // A stream that hit an error may never report that it closed, so stop waiting after 10 s.
@@ -96,7 +96,8 @@ class Store {
     const session = {
       title: r.title || '',
       started: new Date(r.started).toISOString(),
-      duration: (Date.now() - r.started) / 1000,
+      // The recorder's own time leaves out pauses.
+      duration: Number.isFinite(duration) ? duration : (Date.now() - r.started) / 1000,
       files,
       bookmarks,
       doubts: doubts || r.doubts || [],

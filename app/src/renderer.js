@@ -451,8 +451,26 @@ let lastMicLevel = 0;
 function pushState() {
   const rec = state.recorder;
   api.pushState(rec
-    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
+    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), paused: rec.paused, elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
     : { recording: false, micOn: false, hasMic: false, elapsed: 0, micLevel: 0 });
+}
+
+// Pause for a break. Everything stays in one recording, and the break is left out.
+function setPaused(on) {
+  const rec = state.recorder;
+  if (!rec) return;
+  rec.setPaused(on);
+  showPaused();
+}
+function showPaused() {
+  const on = Boolean(state.recorder && state.recorder.paused);
+  $('#rec-live').classList.toggle('paused', on);
+  $('#rec-state').textContent = on ? 'Paused' : 'Recording';
+  $('#rec-pause').textContent = on ? 'Resume' : 'Pause';
+  $('#rec-pause').className = on ? 'primary' : 'ghost';
+  $('#rec-paused-help').classList.toggle('hidden', !on);
+  $('#rec-live-help').classList.toggle('hidden', on);
+  pushState();
 }
 
 function recMode() {
@@ -499,6 +517,7 @@ async function startRecording() {
       ? 'Now press play in your video player. Keep the video visible on screen so slides are caught. Press Stop when it ends.'
       : 'You can minimise this window. Recording keeps going in the background.';
     setMicButton();
+    showPaused();
     state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); pushState(); }, 400);
     if (!r.hasMeetingAudio) {
       toast('Computer sound could not be recorded on this system. Only the screen and your mic are recorded.', 7000);
@@ -524,7 +543,7 @@ async function stopRecording(makeNotes) {
   const doubts = window.doubts.finish(end);
   await rec.stop();
   pushState();
-  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, doubts, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes });
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, doubts, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes, duration: end });
   $('#rec-live').classList.add('hidden');
   $('#rec-setup').classList.remove('hidden');
   if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
@@ -546,6 +565,7 @@ function addBookmark() {
 }
 
 $('#rec-start').onclick = startRecording;
+$('#rec-pause').onclick = () => setPaused(!state.recorder.paused);
 $('#rec-stop').onclick = () => stopRecording(true);
 $('#rec-stop-only').onclick = () => stopRecording(false);
 $('#bookmark').onclick = addBookmark;
@@ -556,6 +576,7 @@ api.onHotkey((k) => {
   if (k === 'mic-on') setMic(true);
   if (k === 'mic-off') setMic(false);
   if (k === 'bookmark') addBookmark();
+  if (k === 'pause') setPaused(!state.recorder.paused);
   if (k === 'question') window.doubts.focus();
   if (k === 'stop') stopRecording(true);
 });

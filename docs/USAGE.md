@@ -112,7 +112,7 @@ After you allow Screen Recording, quit the app and open it again.
 6. Tick the box that confirms everyone knows the call is recorded.
 7. Press **Start recording**. You can minimise the window. Recording continues in the background.
 8. A small bar floats at the top of your screen while you record. It shows the time, a
-   **My voice** switch, **Ask**, **Mark** and **Stop**. It stays above Zoom, Teams and Meet, and it is
+   **My voice** switch, **Ask**, **Mark**, **Pause** and **Stop**. It stays above Zoom, Teams and Meet, and it is
    left out of the screen recording so it never covers a slide.
    - Flip **My voice** on to keep everything you say for a while, in any mode.
    - The same switch is in the app window, in the tray menu, and on **Ctrl+Shift+M**
@@ -121,6 +121,9 @@ After you allow Screen Recording, quit the app and open it again.
    example an exam hint. These moments get extra depth in the notes.
    Have a doubt? Press **Ask** or **Ctrl+Shift+D** (Mac: **Cmd+Shift+D**), type it and press
    Enter. See "Ask your doubts while you listen" below.
+   Taking a break? Press **Pause** on the floating bar, in the app window or in the tray menu, and
+   **Resume** when the class continues. Nothing is recorded in between, the clock stops, and the
+   whole lecture stays in one recording and one set of notes.
 10. When the call ends, press **Stop and make notes now**, or **Stop, make notes later** if
     another session starts right away. You can start the next recording at once either way.
 

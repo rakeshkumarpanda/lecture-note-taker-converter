@@ -102,18 +102,21 @@ function askQuestion() {
 }
 
 let micOnState = false;
+let pausedState = false;
 let miniBar = null;
 
 function setTrayRecording(on) {
   if (!tray) return;
-  tray.setToolTip(on ? `Lecture Notes: recording${micOnState ? ', your voice is captured' : ''}` : 'Lecture Notes');
+  tray.setToolTip(!on ? 'Lecture Notes' : pausedState ? 'Lecture Notes: paused'
+    : `Lecture Notes: recording${micOnState ? ', your voice is captured' : ''}`);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: on ? 'Recording…' : 'Not recording', enabled: false },
+    { label: !on ? 'Not recording' : pausedState ? 'Paused' : 'Recording…', enabled: false },
     { label: 'Show window', click: () => { if (win) { win.show(); win.focus(); } } },
     ...(on ? [
       { label: 'Capture my voice (Ctrl/Cmd+Shift+M)', type: 'checkbox', checked: micOnState, click: () => send('hotkey', 'mic') },
       { label: 'Add a question (Ctrl/Cmd+Shift+D)', click: askQuestion },
       { label: 'Mark this moment (Ctrl/Cmd+Shift+B)', click: () => send('hotkey', 'bookmark') },
+      { label: pausedState ? 'Resume recording' : 'Pause recording', click: () => send('hotkey', 'pause') },
       { label: 'Stop and make notes', click: () => send('hotkey', 'stop') },
     ] : []),
     { type: 'separator' },
@@ -123,7 +126,7 @@ function setTrayRecording(on) {
 
 // A small bar that floats above the meeting window, so the voice switch is
 // always one click away without leaving the call.
-const BAR = { width: 520, height: 64, askHeight: 112 };
+const BAR = { width: 600, height: 64, askHeight: 112 };
 function openMiniBar() {
   if (miniBar && !miniBar.isDestroyed()) return;
   const { screen } = require('electron');
@@ -416,7 +419,26 @@ function runSmokeTest() {
         await wait(200);
       }
       await shot('2d-questions');
+      // A break: paused from the floating bar (or the window), resumed from the window.
+      const press = "document.querySelector('#rec-pause').click()";
+      if (bar) await bar("document.getElementById('pause').click()"); else await js(press);
+      await wait(600);
+      const clock = () => js('state.recorder.elapsed()');
+      const [held, word] = [await clock(), await js("document.querySelector('#rec-state').textContent")];
+      if (bar && process.env.LNC_SCREENSHOTS) {
+        fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, '2e-paused-bar.png'), (await miniBar.webContents.capturePage()).toPNG());
+      }
+      await js('window.scrollTo(0, 0)');
+      await shot('2f-paused');
+      await wait(3000);
+      const [after, barWord] = [await clock(), bar ? await bar("document.getElementById('pause').textContent") : 'Resume'];
+      await js(press);
       await wait(2000);
+      const [ran, wordAfter] = [await clock(), await js("document.querySelector('#rec-state').textContent")];
+      console.log(`SMOKE pause: "${word}" bar="${barWord}" clock ${held} to ${after}, then "${wordAfter}" ${ran}`);
+      if (word !== 'Paused' || barWord !== 'Resume' || held !== after || wordAfter !== 'Recording' || ran < after + 1.5) {
+        throw new Error('pause did not work');
+      }
       await js("document.querySelector('#rec-stop').click()");
       for (let i = 0; i < 480; i++) {
         const done = await js("!document.querySelector('#prog-done').classList.contains('hidden') || !document.querySelector('#prog-close').classList.contains('hidden')");
@@ -455,6 +477,8 @@ function runSmokeTest() {
       ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer'
         && Array.isArray(sess.voiceSpans) && sess.voiceSpans.length === 1 && sess.voiceSpans[0].end > sess.voiceSpans[0].start
         && Boolean(sess.files && sess.files.mic);
+      console.log(`SMOKE duration=${sess.duration} recorder=${ran}`);
+      ok = ok && Math.abs(sess.duration - ran) < 1;
       const md = lib[0] ? fs.readFileSync(lib[0].markdown, 'utf8') : '';
       console.log(`SMOKE doubts=${JSON.stringify(sess.doubts)}`);
       ok = ok && sess.doubts.length === (bar ? 3 : 1) && sess.doubts.every((d) => d.time > 0)
@@ -695,6 +719,7 @@ ipcMain.handle('rec:start', (_e, { title, kinds }) => {
   registerHotkeys();
   blockerId = powerSaveBlocker.start('prevent-app-suspension');
   micOnState = false;
+  pausedState = false;
   setTrayRecording(true);
   if (!process.env.LNC_NO_MINIBAR) openMiniBar();
   return { dir };
@@ -722,7 +747,7 @@ ipcMain.handle('rec:doubts', (_e, list) => store.saveDoubts(list));
 ipcMain.handle('rec:abort', () => { unregisterHotkeys(); store.abortRecording(); closeMiniBar(); setTrayRecording(false); return true; });
 // The mini bar asks the main window to act (the recorder lives there).
 ipcMain.on('mini:action', (_e, action) => {
-  if (['mic', 'bookmark', 'stop', 'mic-on', 'mic-off'].includes(action)) send('hotkey', action);
+  if (['mic', 'bookmark', 'pause', 'stop', 'mic-on', 'mic-off'].includes(action)) send('hotkey', action);
   if (action === 'show' && win) { win.show(); win.focus(); }
 });
 ipcMain.on('mini:question', (_e, q) => send('bar:question', q));
@@ -735,8 +760,9 @@ ipcMain.on('mini:ask-open', (_e, open) => {
 });
 // The main window reports recording state; the mini bar and tray follow it.
 ipcMain.on('rec:state', (_e, st) => {
-  const changed = Boolean(st.micOn) !== micOnState;
+  const changed = Boolean(st.micOn) !== micOnState || Boolean(st.paused) !== pausedState;
   micOnState = Boolean(st.micOn);
+  pausedState = Boolean(st.paused);
   if (miniBar && !miniBar.isDestroyed()) miniBar.webContents.send('rec:state', st);
   if (changed && store && store.rec) setTrayRecording(true);
 });

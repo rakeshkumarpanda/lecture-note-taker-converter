@@ -20,6 +20,10 @@ button { font: inherit; border: 0; border-radius: 6px; padding: 7px 10px; cursor
 button:hover { background: #5f6368; }
 .stop { background: #d93025; }
 .stop:hover { background: #ea4335; }
+.paused .dot { background: #fdd663; animation: none; }
+.paused .time { color: #fdd663; }
+#pause { min-width: 72px; }
+.paused #pause { background: #fdd663; color: #202124; font-weight: 600; }
 .ghost { background: none; color: #bdc1c6; padding: 7px 6px; }
 #ask { min-width: 68px; white-space: nowrap; }
 .ask-row { display: flex; gap: 8px; padding: 0 12px 12px; }

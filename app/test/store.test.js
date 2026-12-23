@@ -103,3 +103,10 @@ test('a summary PDF older than the notes counts as not made', () => {
   fs.utimesSync(notes, 300, 300);
   assert.strictEqual(store.sheetPdf(root, 'summary'), null);
 });
+
+test('the saved length leaves out pauses', async () => {
+  const store = new Store(() => fs.mkdtempSync(path.join(os.tmpdir(), 'lnc-')));
+  store.startRecording('Break', ['screen']);
+  const { session } = await store.stopRecording({ duration: 12.5 });
+  assert.strictEqual(session.duration, 12.5);
+});

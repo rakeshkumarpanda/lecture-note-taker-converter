@@ -5,6 +5,7 @@ const mic = document.getElementById('mic');
 const label = document.getElementById('mic-label');
 const lvl = document.getElementById('lvl');
 const time = document.getElementById('t');
+const pause = document.getElementById('pause');
 
 function fmt(sec) {
   sec = Math.floor(sec || 0);
@@ -56,6 +57,10 @@ api.onRecState((st) => {
   label.textContent = !st.hasMic ? 'No mic found' : st.micOn ? 'My voice: ON' : st.auto ? 'My voice: AUTO' : 'My voice: OFF';
   document.body.classList.toggle('on', Boolean(st.micOn));
   time.textContent = fmt(st.elapsed);
+  document.body.classList.toggle('paused', Boolean(st.paused));
+  pause.textContent = st.paused ? 'Resume' : 'Pause';
+  pause.title = st.paused ? 'Continue in the same recording' : 'Pause for a break';
+  document.getElementById('dot').title = st.paused ? 'Paused' : 'Recording';
   elapsed = st.elapsed || 0;
   asked = st.doubts || 0;
   if (!savedTimer) ask.textContent = asked ? `Ask (${asked})` : 'Ask';
@@ -64,5 +69,6 @@ api.onRecState((st) => {
 
 mic.addEventListener('change', () => api.miniAction(mic.checked ? 'mic-on' : 'mic-off'));
 document.getElementById('mark').onclick = () => api.miniAction('bookmark');
+pause.onclick = () => api.miniAction('pause');
 document.getElementById('stop').onclick = () => { addQuestion(); api.miniAction('stop'); };
 document.getElementById('show').onclick = () => api.miniAction('show');

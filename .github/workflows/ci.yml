@@ -71,6 +71,9 @@ jobs:
         env:
           LNC_BACKEND: mock
         run: xvfb-run -a -s "-screen 0 1280x800x24" npx electron . --no-sandbox --smoke-test
+      - name: Pause and resume keep screen, sound and mic in line
+        working-directory: app
+        run: xvfb-run -a -s "-screen 0 1280x800x24" npx electron test/pause-smoke.js --no-sandbox
       - name: Background player records a playing video
         working-directory: app
         run: xvfb-run -a -s "-screen 0 1280x800x24" npx electron test/capture-smoke.js --no-sandbox

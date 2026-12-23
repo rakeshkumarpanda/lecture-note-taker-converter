@@ -47,6 +47,9 @@ main { max-width: 980px; margin: 0 auto; padding: 1.4rem 1.2rem 3rem; }
 .live-head { display: flex; align-items: center; gap: .6rem; font-size: 1.3rem; font-weight: 700; }
 .dot { width: 14px; height: 14px; background: var(--danger); border-radius: 50%; animation: pulse 1.2s infinite; }
 @keyframes pulse { 50% { opacity: .3; } }
+.live-head button { font-size: 1rem; margin-left: auto; min-width: 7rem; }
+.paused .live-head .dot { background: var(--warn); animation: none; }
+.paused-help { background: #fef7e0; color: var(--warn); border-radius: 8px; padding: .6rem .8rem; margin: .8rem 0; }
 .timer { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500; }
 .meters { display: grid; gap: .4rem; margin: 1rem 0; max-width: 420px; }
 .meters > div { display: grid; grid-template-columns: 120px 1fr; align-items: center; gap: .6rem; font-size: .85rem; }

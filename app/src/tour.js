@@ -17,7 +17,7 @@
       tab: 'record', target: '#mic-options', title: 'Your own voice and questions',
       body: `<p><b>Automatic</b> keeps what you say to the class when you ask or answer, and drops side talk.</p>
         <p>While recording, <kbd class="hk-mic"></kbd> switches your voice on or off, and <kbd class="hk-bm"></kbd> marks an
-        important moment, such as an exam hint.</p>
+        important moment, such as an exam hint. Press <b>Pause</b> for a break and <b>Resume</b> after it.</p>
         <p>Have a doubt? Press <b>Ask</b> on the floating bar or <kbd class="hk-ask"></kbd> and type it. Your notes answer it
         under the right topic.</p>`,
     },

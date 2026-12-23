@@ -59,9 +59,11 @@
 
       <div id="rec-live" class="hidden">
         <div class="live-head">
-          <span class="dot"></span><span>Recording</span><span id="rec-timer" class="timer">00:00</span>
+          <span class="dot"></span><span id="rec-state" role="status">Recording</span><span id="rec-timer" class="timer">00:00</span>
+          <button id="rec-pause" class="ghost">Pause</button>
         </div>
         <p id="rec-live-help" class="muted">You can minimise this window. Recording keeps going in the background.</p>
+        <p id="rec-paused-help" class="paused-help hidden">Nothing is being recorded now. Press <b>Resume</b> to continue in the same recording.</p>
         <div class="meters">
           <div><span>Meeting sound</span><div class="meter"><div id="meter-meeting"></div></div></div>
           <div><span>Your mic</span><div class="meter"><div id="meter-mic"></div></div></div>
