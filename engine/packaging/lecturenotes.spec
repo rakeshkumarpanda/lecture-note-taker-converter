@@ -20,10 +20,6 @@ for pkg in ("yt_dlp", "yt_dlp_ejs", "faster_whisper", "ctranslate2", "onnxruntim
     except Exception:
         pass
 
-# python-docx ships an unpacked copy of its template that it never reads. One file in it is named
-# [Content_Types].xml, a name that a Microsoft Store package cannot hold.
-datas = [d for d in datas if "default-docx-template" not in d[1].replace("\\", "/") + d[0].replace("\\", "/")]
-
 a = Analysis(
     ["entry.py"],
     pathex=[".."],
@@ -33,6 +29,10 @@ a = Analysis(
     excludes=["tkinter", "matplotlib", "torch", "tensorflow", "IPython", "pytest", "pymupdf4llm", "pymupdf_layout"],
     noarchive=False,
 )
+# python-docx ships an unpacked copy of its template that it never reads. One file in it is named
+# [Content_Types].xml, a name that a Microsoft Store package cannot hold. PyInstaller adds it by
+# itself, so it is taken out here, after the analysis.
+a.datas = [d for d in a.datas if "default-docx-template" not in d[0]]
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="lecturenotes", console=True, upx=False,
           codesign_identity=identity, entitlements_file=entitlements)
