@@ -29,12 +29,14 @@
     {
       tab: 'library', target: '#library', title: 'Use your notes later',
       body: `<p>Every PDF and recording is kept here. Get a short <b>Summary</b> or a <b>Cheatsheet</b> PDF, or press <b>Make slides</b>
-        for animated PowerPoint slides to teach or learn from. <b>Ask</b> a question about a lecture, <b>Remake</b> the notes with another
+        for animated PowerPoint slides to teach or learn from. <b>Open notes</b> lets you hear the moment behind a topic, and
+        <b>New course</b> joins the lectures of one subject. <b>Ask</b> a question about a lecture, <b>Remake</b> the notes with another
         AI or depth, <b>Search</b> all notes, and download <b>flashcards</b> for Anki or Quizlet.</p>`,
     },
     {
       tab: 'settings', target: '#ai-cards', title: 'Choose the AI, model and effort',
-      body: `<p>Press <b>Sign in</b> on the AI you already pay for: Claude, ChatGPT or Gemini. Or set up free local AI.</p>
+      body: `<p>Press <b>Connect</b> on Claude or ChatGPT if you have a plan, use a <b>key</b> for Gemini or Claude, or set up the free AI on this
+        computer. For private classes, turn on <b>Only on this computer</b>.</p>
         <p><b>Model</b> picks the version. <b>Effort</b> sets how long it thinks. Use High for maths and proofs, Medium for quick notes.
         Leave both on Default if unsure.</p>`,
     },

@@ -1,9 +1,9 @@
 # Gaps and plan
 
-This file lists what the first version does not do yet, what was added to close the biggest gaps,
+This file lists what the app does not do yet, what was added to close the biggest gaps,
 and what comes next.
 
-## Added in this version to close gaps
+## Added to close gaps
 
 | Gap found | What was added |
 | --- | --- |
@@ -19,36 +19,37 @@ and what comes next.
 | Important moments get lost in long lectures | Bookmark hotkey, and marked moments get extra depth |
 | No AI on the computer | Notes are still made from the transcript, slides and questions |
 | Lectures in other languages | Spoken language detection and notes in any language |
+| Breaks in a class | Pause and Resume in one recording |
+| Silent recordings noticed too late | A warning after 90 seconds without meeting sound, and a receipt of what the notes cover |
+| A failed AI meant starting again | Try again writes only the missing parts |
+| One lecture at a time | Courses with a revision guide, formula sheet and mixed test |
+| Private classes | A lock that keeps everything on the computer, and a message that tells the class about the recording |
+| Notes only on the computer | A phone pack that works without internet, and quiz files for Moodle, Canvas and spreadsheets |
+| Webcam pictures among the slides | Areas that never stop moving are ignored, and pictures can be checked before the AI writes |
 
 ## Known limits today
 
 1. **All computer sound is recorded, not only the meeting app.** A YouTube video or a chat ping
    playing during the call will also be heard. Your mic is still left out.
 2. **Mac needs macOS 14.2 or newer** for meeting sound.
-3. **Python and Node.js must be installed** before setup. There is no one-click installer yet.
+3. **The installers are not signed yet**, so Windows and Mac show a warning. The build is ready for
+   it, see [SIGNING.md](SIGNING.md).
 4. **Meeting speakers are not named.** Your own voice is labelled "Me" and the rest "Meeting".
    Optional speaker labels need pyannote and a free Hugging Face token.
 5. **Live notes are not shown during the call.** Notes are made after you press Stop.
 6. **Local AI notes are shallower** than Claude notes, and slow on computers with little memory.
+7. **The Hindi and English mode is a trial.** It has not been measured on real classes.
 
 ## Next steps, in order
 
-1. **Record only the meeting app's sound.** Small native helpers: Windows process loopback
-   capture (Windows 11 and recent Windows 10) and a Core Audio process tap on Mac (macOS 14.2+).
-   The app already keeps meeting and mic in separate files, so only the capture part changes.
-2. **One-click installers.** Bundle Python and the engine with PyInstaller inside the Electron
-   installer, sign the Mac app and the Windows installer. The CI already builds unsigned
-   installers on demand.
-3. **Live captions and a live outline** while recording, using Whisper in short chunks, so the
-   user can see the notes take shape.
-4. **Speaker names.** Built-in speaker separation without a token, and names read from the
-   meeting window ("Prof. Rao is speaking").
-5. **Course view.** Combine all lectures of a course into one revision guide, with a combined quiz
-   and a topic map across weeks.
-6. **Auto start from the calendar.** Read Google or Outlook calendar events and offer to start
-   recording when a class begins.
-7. **Exports.** Word and Notion export, and a phone friendly view of the notes.
-8. **Read the meeting's mute state directly** where an app allows it, for example the Zoom and
-   Teams desktop accessibility trees, to make automatic voice capture exact.
-9. **Smarter slide capture.** Crop the slide area out of the meeting window, and read slide text
-   with the AI when Tesseract is not installed.
+1. **Test on real computers and real classes**: Windows, Mac, a graphics card, Moodle and Canvas, a
+   phone, and Hinglish lectures.
+2. **Signed installers and the Microsoft Store**, once the accounts exist.
+3. **Record only the meeting app's sound.** Small native helpers: Windows process loopback capture
+   and a Core Audio process tap on Mac. The app already keeps meeting and mic in separate files, so
+   only the capture part changes.
+4. **Speaker names.** Speaker separation on the computer, and names read from the meeting window.
+5. **Auto start from the calendar.** Offer to start recording when a class begins.
+6. **Exports** to Word and Notion.
+7. **Read the meeting's mute state directly** where an app allows it, to make automatic voice capture
+   exact.

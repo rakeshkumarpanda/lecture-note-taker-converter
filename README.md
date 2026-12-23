@@ -27,7 +27,10 @@ switch lets you control it by hand too.
 - A short summary at the end of every section, in a green box, for quick revision
 
 Two more PDFs can be made from any finished notes: a **summary** of the whole lecture (5 pages at
-most) and a **cheatsheet** (3 pages at most).
+most) and a **cheatsheet** (3 pages at most). You also get subtitles, a phone pack that works without internet, a
+quiz file for Moodle, Canvas or a spreadsheet, and a course view that joins many lectures into one
+revision guide, formula sheet and mixed test. Topics in the notes can play their moment of the
+recording.
 
 ## Which AI writes the notes
 
@@ -35,7 +38,7 @@ Pick one on the app's screen and sign in with the account you already have. No t
 
 1. **Claude** with your Claude Pro or Max plan
 2. **ChatGPT** with your ChatGPT plan
-3. **Gemini** with your Google account
+3. **Gemini** with a free key from Google AI Studio
 4. **Free local AI** through Ollama, on your own computer
 5. **An API key** (Claude), if you prefer to pay per use
 
@@ -58,7 +61,7 @@ Speech to text always runs on your own computer with Whisper, for free.
 2. Double-click it.
 3. Pick your AI on the welcome screen and press Sign in.
 
-Full guide: [docs/USAGE.md](docs/USAGE.md).
+Full guide: [docs/USAGE.md](docs/USAGE.md). Trusted installers: [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Project layout
 
@@ -76,6 +79,8 @@ The engine also works on its own from the command line:
 .venv/bin/lecturenotes slides my_notes      # animated PowerPoint slides
 .venv/bin/lecturenotes ask my_notes "Why does the proof need the right angle?"
 .venv/bin/lecturenotes sheet my_notes summary       # or cheatsheet
+.venv/bin/lecturenotes quiz my_notes --format gift   # or csv, qti
+.venv/bin/lecturenotes course notes_1 notes_2 -o my_course --name "Algebra"
 .venv/bin/lecturenotes doctor
 ```
 
@@ -92,6 +97,6 @@ full run of the app that records, stops, makes notes and prints a PDF.
 ## Privacy
 
 Recordings, transcripts and notes stay on your computer. Only the text and slide pictures of the
-lecture are sent to the AI you choose (Claude), and nothing is sent anywhere when you use the free
-local AI. Many places require everyone on a call to agree before it is recorded. The app asks you to
+lecture are sent to the AI you choose. Turn on **Only on this computer** in Settings and no AI on the
+internet is used at all. Many places require everyone on a call to agree before it is recorded. The app asks you to
 confirm this before each recording.
