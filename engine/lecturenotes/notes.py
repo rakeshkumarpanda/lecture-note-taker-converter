@@ -10,6 +10,7 @@ from .doubts import Answer, DoubtAnswerer, summary
 from .llm import FallbackWriter, Request
 from .model import Material, Section, fmt_time
 from .progress import Progress
+from .transcribe import HINGLISH
 
 # ------------------------------------------------------------- plain English
 PLAIN_SWAPS = [
@@ -131,9 +132,12 @@ class NotesWriter:
     def write_section(self, sec: Section, total: int, title: str, previous: list[str]) -> tuple[str, bool]:
         images = [self.out / s.image for s in sec.slides if s.image and (self.out / s.image).exists()]
 
+        custom = self.s.custom_instructions
+        if self.s.language == HINGLISH:
+            custom = f"{prompts.HINGLISH_NOTE}\n{custom}"
+
         def build(mode: str) -> Request:
-            prompt = prompts.section_prompt(sec, total, title, previous, self.s.depth, self.s.notes_language,
-                                            self.s.custom_instructions, mode)
+            prompt = prompts.section_prompt(sec, total, title, previous, self.s.depth, self.s.notes_language, custom, mode)
             return Request(prompt=prompt, images=images if mode == "attached" else [], workdir=self.out)
 
         text = self.w.generate(build)
@@ -247,7 +251,7 @@ class NotesWriter:
         if ai_parts < total:
             out += ["> **Note:** " + (
                 "No AI was available, so these notes hold the organised transcript, slides and questions. "
-                "For full study notes, open Settings in the app, sign in to Claude, ChatGPT or Gemini (or set up "
+                "For full study notes, open Settings in the app, connect an AI (your plan, a key, or the "
                 "free local AI), then press Remake in My notes."
                 if ai_parts == 0 else
                 f"The AI wrote {ai_parts} of {total} parts. The other parts hold the organised transcript. "

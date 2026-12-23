@@ -23,7 +23,7 @@ class Settings:
     ollama_model: str = ""                     # empty = best installed model
     ollama_host: str = "http://localhost:11434"
     ollama_think: str = ""                     # empty = model default, "on" or "off"
-    anthropic_model: str = "claude-sonnet-5-5"
+    anthropic_model: str = "claude-sonnet-5-6"
     anthropic_effort: str = ""                 # empty = default, or low, medium, high, max
     anthropic_api_key: str = ""                # falls back to ANTHROPIC_API_KEY
 

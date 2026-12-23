@@ -590,6 +590,7 @@ class Ingestor:
 
     def _pick_caption_track(self, info: dict):
         want = (self.s.language or "").lower()
+        want = "hi" if want == tr.HINGLISH else want
         spoken = (info.get("language") or "").lower()
         prefs = [p for p in (want, spoken, "en") if p]
         manual = info.get("subtitles") or {}

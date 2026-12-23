@@ -28,6 +28,12 @@ FORMAT = """Output format (Markdown only, no preamble, no closing remarks):
   line after <summary> and before </details>.
 - Tables are allowed when they help compare things."""
 
+HINGLISH_NOTE = (
+    "The class was taught in a mix of Hindi and English. Hindi words in the transcript are written in English letters, "
+    "and the computer may have misheard some. Work out the meaning from the subject and the slides. Write the notes only "
+    "in the language asked for, and keep technical terms in English."
+)
+
 RECAP_RULES = """  Three to seven short bullets a student can read in under a minute to revise this whole topic: the main
   ideas, the formulas to remember (short ones, inline as $x^2$), and the one mistake to avoid. Each bullet must
   make sense on its own. No new facts, no pictures, no diagrams, no code blocks."""

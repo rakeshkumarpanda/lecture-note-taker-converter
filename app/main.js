@@ -591,6 +591,7 @@ function runSmokeTest() {
       await wait(4000);
       const tall = win.getSize();
       win.setSize(1180, 1000);
+      await js("window.scrollTo(0, 0); if (document.querySelector('#s-spokenLanguage').length < 90) throw new Error('languages are missing')");
       await wait(400);
       await shot('7-settings');
       await js("document.querySelector('#s-localOnly').click()");
@@ -816,7 +817,8 @@ ipcMain.handle('ai:models', async (_e, fresh) => {
     },
     'anthropic-api': {
       models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' }, { id: 'claude-opus-5-6', label: 'Opus 5.6' },
-        { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
+        { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+        { id: 'claude-opus-5-5', label: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
       efforts: effortList(['low', 'medium', 'high', 'max']),
     },
   };

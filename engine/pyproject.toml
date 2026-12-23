@@ -38,5 +38,5 @@ include = ["lecturenotes*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-m 'not slow'"
-markers = ["slow: needs model downloads or external tools"]
+addopts = "-m 'not slow and not trial'"
+markers = ["slow: needs model downloads or external tools", "trial: downloads the Hinglish trial model"]

@@ -14,7 +14,7 @@ const DEFAULTS = {
   geminiModel: '',
   ollamaModel: '',
   ollamaThink: '',
-  anthropicModel: 'claude-sonnet-5-5',
+  anthropicModel: 'claude-sonnet-5-6',
   anthropicEffort: '',
   depth: 'deep',                // quick, standard, deep
   notesLanguage: 'English',
@@ -98,7 +98,7 @@ class Settings {
       gemini_model: d.geminiModel,
       ollama_model: d.ollamaModel,
       ollama_think: d.ollamaThink,
-      anthropic_model: d.anthropicModel || 'claude-sonnet-5-5',
+      anthropic_model: d.anthropicModel || 'claude-sonnet-5-6',
       anthropic_effort: d.anthropicEffort,
       local_only: Boolean(d.localOnly),
       depth: d.depth,

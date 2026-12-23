@@ -58,6 +58,26 @@ def attempts(name: str, cards: int, memory: int | None) -> list[tuple[str, str, 
     return out
 
 
+# "Hindi + English class" (trial). Oriserve's Hinglish models, Apache-2.0, turned into the form this
+# speech engine reads. They write Hindi in English letters. They must be told the language is
+# English, or they go back to Hindi script. The small one is meant for computers without a graphics card.
+HINGLISH = "hinglish"
+HINGLISH_LARGE = "itsskofficial/livewhisper-hinglish-prime"
+HINGLISH_SMALL = "itsskofficial/livewhisper-hinglish-swift"
+
+
+def plan(name: str, language: str, cards: int, memory: int | None) -> list[tuple[str, str, str, str]]:
+    """(model, device, number type, language) to try, best first."""
+    if language != HINGLISH:
+        return [(*a, language) for a in attempts(name, cards, memory)]
+    out = []
+    if cards and (memory is None or memory >= CARD_MEMORY_MB):
+        out.append((HINGLISH_LARGE, "cuda", "int8_float16", "en"))
+    out.append((HINGLISH_LARGE if name in ("medium", "large-v3") else HINGLISH_SMALL, "cpu", "int8", "en"))
+    # Should those not load, the usual model still makes a transcript.
+    return out + [(*a, "") for a in attempts(name, cards, memory)]
+
+
 def whisper_available() -> bool:
     try:
         import faster_whisper  # noqa: F401
@@ -74,23 +94,26 @@ def transcribe(wav: str | Path, speaker: str, model_name: str = "auto", language
         raise TranscribeError("Speech to text needs faster-whisper. Run: pip install faster-whisper") from exc
 
     cards = cards_found()
-    plan = attempts(model_name, cards, card_memory_mb() if cards else None)
-    for i, (name, device, compute) in enumerate(plan):
+    tries = plan(model_name, language, cards, card_memory_mb() if cards else None)
+    for i, (name, device, compute, language) in enumerate(tries):
         if progress:
-            where = "the graphics card" if device == "cuda" else "the main processor"
-            progress.info(f"Loading speech model '{name}' on {where}. The first run downloads it once.")
+            progress.info(f"Loading speech model '{name}' on {where_is(device)}. The first run downloads it once.")
         try:
             if device == "cuda":
                 return _run_on_card(wav, name, compute, language, speaker, progress, duration)
             return _run_whisper(WhisperModel, name, device, compute, _load_wav(wav), language, speaker, progress, duration)
         except Exception as exc:
-            if i == len(plan) - 1:
+            if i == len(tries) - 1:
                 raise
-            after = plan[i + 1]
+            after = tries[i + 1]
             if progress:
-                progress.warn(f"Speech to text with '{name}' on the graphics card failed ({str(exc)[:120]}). "
-                              f"Using '{after[0]}' on {'the graphics card' if after[1] == 'cuda' else 'the main processor'}.")
+                progress.warn(f"Speech to text with '{name}' on {where_is(device)} failed ({str(exc)[:120]}). "
+                              f"Using '{after[0]}' on {where_is(after[1])}.")
     raise TranscribeError("Speech to text did not run.")  # not reached: the last attempt returns or raises
+
+
+def where_is(device: str) -> str:
+    return "the graphics card" if device == "cuda" else "the main processor"
 
 
 def _run_on_card(wav, name, compute, language, speaker, progress, duration) -> list[Segment]:

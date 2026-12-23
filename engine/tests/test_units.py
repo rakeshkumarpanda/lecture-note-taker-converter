@@ -1,3 +1,5 @@
+import sys
+import types
 from pathlib import Path
 
 from conftest import write_video
@@ -106,7 +108,7 @@ def test_ai_hiccup_is_retried_but_lasting_problem_moves_on(monkeypatch):
 
     monkeypatch.setattr(llm.FallbackWriter, "RETRY_WAITS", (0, 0))
 
-    class Flaky:
+    class Flaky(llm.Backend):
         label, image_mode = "flaky AI", "text"
 
         def __init__(self, errors):
@@ -177,6 +179,37 @@ def test_speech_model_choice():
     assert [a[:2] for a in tr.attempts("auto", 1, 4096)] == [(small, "cuda"), (small, "cpu")]
     assert [a[0] for a in tr.attempts("auto", 1, 8192)] == ["large-v3", small, small]
     assert [a[:2] for a in tr.attempts("medium", 1, 4096)] == [("medium", "cuda"), ("medium", "cpu")]
+
+
+def test_hinglish_class_uses_its_own_model_and_falls_back(monkeypatch, tmp_path):
+    from lecturenotes import transcribe as tr
+
+    small = tr.small_model()
+    assert tr.plan("auto", "hi", 0, None) == [(small, "cpu", "int8", "hi")]
+    assert tr.plan("auto", "hinglish", 0, None) == [(tr.HINGLISH_SMALL, "cpu", "int8", "en"), (small, "cpu", "int8", "")]
+    assert tr.plan("auto", "hinglish", 1, 8192)[0] == (tr.HINGLISH_LARGE, "cuda", "int8_float16", "en")
+    assert tr.plan("auto", "hinglish", 1, 2048)[0][0] == tr.HINGLISH_SMALL
+    assert tr.plan("large-v3", "hinglish", 0, None)[0][:2] == (tr.HINGLISH_LARGE, "cpu")
+
+    heard, warned = [], []
+
+    def run(cls, name, device, compute, audio, language, *rest):
+        heard.append((name, language))
+        if "/" in name:
+            raise RuntimeError("the model is gone")
+        return [tr.Segment(0, 1, "ok")]
+    monkeypatch.setitem(sys.modules, "faster_whisper", types.SimpleNamespace(WhisperModel=None))
+    monkeypatch.setattr(tr, "cards_found", lambda: 0)
+    monkeypatch.setattr(tr, "_load_wav", lambda p: None)
+    monkeypatch.setattr(tr, "_run_whisper", run)
+    prog = types.SimpleNamespace(info=lambda m: None, warn=warned.append)
+    assert tr.transcribe(tmp_path / "x.wav", "Class", "auto", "hinglish", prog)[0].text == "ok"
+    assert heard == [(tr.HINGLISH_SMALL, "en"), (small, "")] and "the model is gone" in warned[0]
+
+
+def test_hindi_question_words_in_english_letters():
+    assert is_question("Sir ye base case kyun chahiye hota hai.")
+    assert not is_question("Aaj hum recursion padhenge aur base case dekhenge.")
 
 
 CARD = """

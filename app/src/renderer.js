@@ -1000,9 +1000,20 @@ let searchTimer;
 $('#lib-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLibrary, 250); });
 
 // ------------------------------------------------------------ settings
+// Every language the speech model knows, by its short code. The names come from the browser.
+const SPOKEN = ('af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw he hi hr ht hu hy id is it ja jw ka kk km kn '
+  + 'ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo yue zh').split(' ');
+function fillSpoken(current) {
+  const names = new Intl.DisplayNames(['en'], { type: 'language' });
+  const name = (c) => { try { return names.of(c === 'jw' ? 'jv' : c); } catch (_) { return c; } };
+  const list = [...new Set([...SPOKEN, current].filter((c) => c && c !== 'hinglish'))].map((c) => [c, name(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+  $('#s-spokenLanguage').innerHTML = [['', 'Find out by itself'], ['hinglish', 'Hindi + English mixed class (trial)'], ...list]
+    .map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('');
+}
 const FIELDS = ['backend', 'depth', 'notesLanguage', 'spokenLanguage', 'whisperModel', 'customInstructions', 'outputDir', 'pythonPath'];
 async function loadSettings() {
   const s = await api.getSettings();
+  fillSpoken(s.spokenLanguage);
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
   $('#s-localOnly').checked = Boolean(s.localOnly);
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
