@@ -44,6 +44,12 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: engine
         run: pytest -q -m slow
+      # The trial model comes from a page of someone else, so a problem there does not stop the build.
+      - name: Hinglish trial model loads and writes English letters
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        working-directory: engine
+        run: pytest -q -s -m trial
 
   app:
     name: Desktop app tests (Linux)
@@ -148,6 +154,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      # Signing switches on by itself when the certificates are saved as secrets. See docs/SIGNING.md.
+      - name: Get the Mac certificate ready
+        if: runner.os == 'macOS'
+        env:
+          CERT: ${{ secrets.MAC_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          if [ -z "$CERT" ]; then echo "No Mac certificate. The app is built without Apple's signature."; exit 0; fi
+          chain="$RUNNER_TEMP/build.keychain-db"
+          pass="$(uuidgen)"
+          echo "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$pass" "$chain"
+          security set-keychain-settings -lut 21600 "$chain"
+          security unlock-keychain -p "$pass" "$chain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$CERT_PASSWORD" -A -t cert -f pkcs12 -k "$chain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$chain" > /dev/null
+          security list-keychains -d user -s "$chain" login.keychain-db
+          id="$(security find-identity -v -p codesigning "$chain" | sed -n 's/.*"\(Developer ID Application.*\)"/\1/p' | head -n 1)"
+          test -n "$id" || { echo "The certificate is not a Developer ID Application certificate."; exit 1; }
+          echo "MAC_SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
+          echo "CSC_LINK=$RUNNER_TEMP/cert.p12" >> "$GITHUB_ENV"
+          if [ -n "$API_KEY" ]; then
+            echo "$API_KEY" | base64 --decode > "$RUNNER_TEMP/apple-key.p8"
+            echo "APPLE_API_KEY=$RUNNER_TEMP/apple-key.p8" >> "$GITHUB_ENV"
+          fi
       - name: Pack the notes engine into one folder (no Python needed by users)
         working-directory: engine
         run: |
@@ -166,7 +198,27 @@ jobs:
         working-directory: app
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder ${{ matrix.args }} --publish never
+          CSC_KEY_PASSWORD: ${{ runner.os == 'macOS' && secrets.MAC_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_KEY_ID: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          WIN_CSC_LINK: ${{ runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ runner.os == 'Windows' && secrets.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+        run: npx electron-builder ${{ matrix.args }} --config electron-builder.config.js --publish never
+      # Without a Store account this only shows that the package can be built.
+      - name: Build the Microsoft Store package
+        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || vars.STORE_IDENTITY_NAME != '')
+        working-directory: app
+        env:
+          BUILD_STORE_PACKAGE: "1"
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+        run: npx electron-builder --win --x64 --config electron-builder.config.js --publish never
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' && (github.event_name == 'workflow_dispatch' || vars.STORE_IDENTITY_NAME != '')
+        with:
+          name: store-package
+          path: app/dist/*.appx
       - uses: actions/upload-artifact@v4
         with:
           name: installer-${{ matrix.os }}
@@ -187,6 +239,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: installer-*      # the Store package goes to Microsoft, not to the download page
           path: out
           merge-multiple: true
       - uses: softprops/action-gh-release@v2

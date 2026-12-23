@@ -63,3 +63,19 @@ test('courses keep their lectures and notice changes', () => {
   assert.ok(store.courses()[0].stale);
   assert.strictEqual(store.removable(dir).title, 'Trees');
 });
+
+test('signing is only used when every part of it is there', () => {
+  const { config } = require('../electron-builder.config');
+  const plain = config({});
+  assert.strictEqual(plain.mac.identity, '-');
+  assert.strictEqual(plain.win.target[0].target, 'nsis');
+  assert.ok(!plain.appx && !plain.mac.notarize);
+  assert.throws(() => config({ CSC_LINK: 'x' }), /CSC_KEY_PASSWORD/);
+  const apple = { APPLE_API_KEY: 'k', APPLE_API_KEY_ID: 'i', APPLE_API_ISSUER: 's' };
+  assert.throws(() => config(apple), /CSC_LINK/);
+  const signed = config({ CSC_LINK: 'x', CSC_KEY_PASSWORD: 'y', ...apple });
+  assert.ok(!('identity' in signed.mac) && signed.mac.hardenedRuntime && signed.mac.notarize === true);
+  assert.ok(fs.existsSync(path.join(__dirname, '..', signed.mac.entitlements)));
+  const store = config({ BUILD_STORE_PACKAGE: '1' });
+  assert.deepStrictEqual([store.win.target[0].target, store.appx.publisher], ['appx', 'CN=Test']);
+});
