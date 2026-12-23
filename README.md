@@ -61,7 +61,7 @@ Speech to text always runs on your own computer with Whisper, for free.
 2. Double-click it.
 3. Pick your AI on the welcome screen and press Sign in.
 
-Full guide: [docs/USAGE.md](docs/USAGE.md). Trusted installers: [docs/SIGNING.md](docs/SIGNING.md).
+Full guide: [docs/USAGE.md](docs/USAGE.md). Every feature: [docs/FEATURES.md](docs/FEATURES.md). Trusted installers: [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Project layout
 
