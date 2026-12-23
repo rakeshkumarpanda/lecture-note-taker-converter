@@ -20,6 +20,10 @@ for pkg in ("yt_dlp", "yt_dlp_ejs", "faster_whisper", "ctranslate2", "onnxruntim
     except Exception:
         pass
 
+# python-docx ships an unpacked copy of its template that it never reads. One file in it is named
+# [Content_Types].xml, a name that a Microsoft Store package cannot hold.
+datas = [d for d in datas if "default-docx-template" not in d[1].replace("\\", "/") + d[0].replace("\\", "/")]
+
 a = Analysis(
     ["entry.py"],
     pathex=[".."],
