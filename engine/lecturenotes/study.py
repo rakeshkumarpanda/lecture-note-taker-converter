@@ -104,9 +104,9 @@ def _shares(sizes: list[int], total: int) -> list[int]:
     return given
 
 
-def source_text(md: str, kind: Kind, limit: int = 60000) -> str:
+def source_text(md: str, kind: Kind, limit: int | None = 60000) -> str:
     """The parts of the notes the sheet is written from. Every topic keeps a fair share,
-    so the end of a long lecture is covered as well as the start."""
+    so the end of a long lecture is covered as well as the start. Without a limit nothing is cut."""
     topics = []
     for head, body in split_at(md, 2):
         if not head or head.lower().startswith(_SKIP_TOPICS):
@@ -120,7 +120,8 @@ def source_text(md: str, kind: Kind, limit: int = 60000) -> str:
         text = "\n\n".join((f"### {h}\n{b}" if h else b) for h, b in parts).strip()
         if text:
             topics.append((head, text))
-    shares = _shares([len(t) for _, t in topics], limit)
+    sizes = [len(t) for _, t in topics]
+    shares = sizes if limit is None else _shares(sizes, limit)
     return "\n\n".join(f"## {head}\n\n{text[:n]}" for (head, text), n in zip(topics, shares))
 
 
@@ -227,9 +228,10 @@ def make_sheet(folder: str | Path, kind_name: str, settings: Settings, vendor_di
         raise CannotMake("No notes were found in that folder.")
     md = notes.read_text(encoding="utf-8")
     try:
-        title = json.loads((folder / "meta.json").read_text(encoding="utf-8")).get("title") or "Lecture notes"
+        meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        title = "Lecture notes"
+        meta = {}
+    title = meta.get("title") or "Lecture notes"
 
     source = source_text(md, kind)
     # A short lecture gets a short sheet.
@@ -259,6 +261,6 @@ def make_sheet(folder: str | Path, kind_name: str, settings: Settings, vendor_di
     page = f"# {title}\n\n*{line}*\n\n{text}\n"
     (folder / f"{kind.name}.md").write_text(page, encoding="utf-8")
     html_path = render_html(page, f"{title}: {kind.label}", folder, Path(vendor_dir) if vendor_dir else None,
-                            sheet=kind.name)
+                            sheet=kind.name, lang=meta.get("lang", "en"))
     return {"kind": kind.name, "title": title, "html": html_path.name, "max_pages": kind.max_pages,
             "ai_used": writer.used if by_ai else []}

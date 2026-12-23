@@ -75,7 +75,7 @@ class Store {
     } catch (_) { return false; }
   }
 
-  async stopRecording({ bookmarks = [], doubts = null, micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false } = {}) {
+  async stopRecording({ bookmarks = [], doubts = null, micUsed = false, notes = '', voiceSpans = [], micMode = 'hotkey', mode = 'meeting', later = false, duration = null } = {}) {
     const r = this.rec;
     if (!r) throw new Error('No recording is running.');
     // A stream that hit an error may never report that it closed, so stop waiting after 10 s.
@@ -96,7 +96,8 @@ class Store {
     const session = {
       title: r.title || '',
       started: new Date(r.started).toISOString(),
-      duration: (Date.now() - r.started) / 1000,
+      // The recorder's own time leaves out pauses.
+      duration: Number.isFinite(duration) ? duration : (Date.now() - r.started) / 1000,
       files,
       bookmarks,
       doubts: doubts || r.doubts || [],
@@ -143,10 +144,51 @@ class Store {
           slides: meta.slides,
           questions: meta.questions,
           duration: meta.duration,
+          receipt: meta.receipt || null,
+          phone: meta.phone ? path.join(folder, meta.phone) : null,
+          quiz: Boolean(meta.study && fs.existsSync(path.join(folder, meta.study))),
+          srt: (meta.subtitles || []).includes('transcript.srt') ? path.join(folder, 'transcript.srt') : null,
         });
       } catch (_) { /* skip broken folders */ }
     }
     return items.sort((a, b) => b.created - a.created);
+  }
+
+  // A course is a named list of lectures. Its guide is written in its own folder.
+  saveCourse({ folder = null, name, lectures }) {
+    const title = String(name || '').trim();
+    const known = new Set(this.library().map((n) => n.name));
+    const list = (lectures || []).filter((l) => known.has(l));
+    if (!title) throw new Error('Give the course a name.');
+    if (!list.length) throw new Error('Choose at least one lecture.');
+    const dir = folder ? path.join(this.root, 'courses', path.basename(folder)) : this.newFolder('courses', title);
+    // Folder names begin with the date and time, so this puts the lectures in the order they were made.
+    fs.writeFileSync(path.join(dir, 'course.json'), JSON.stringify({ name: title, lectures: list.sort() }, null, 2));
+    return dir;
+  }
+
+  courses() {
+    const dir = path.join(this.root, 'courses');
+    if (!fs.existsSync(dir)) return [];
+    const notes = new Map(this.library().map((n) => [n.name, n]));
+    const out = [];
+    for (const id of fs.readdirSync(dir)) {
+      const folder = path.join(dir, id);
+      const at = (f) => (f && fs.existsSync(path.join(folder, f)) ? path.join(folder, f) : null);
+      try {
+        const course = JSON.parse(fs.readFileSync(path.join(folder, 'course.json'), 'utf8'));
+        const lectures = course.lectures.map((n) => notes.get(n)).filter(Boolean);
+        const made = at('meta.json') ? fs.statSync(path.join(folder, 'meta.json')).mtimeMs : 0;
+        const meta = made ? JSON.parse(fs.readFileSync(path.join(folder, 'meta.json'), 'utf8')) : {};
+        out.push({ folder, title: course.name, made: Boolean(made), pdf: at('notes.pdf'), phone: at(meta.phone),
+          flashcards: at(meta.flashcards), quiz: Boolean(at(meta.study)),
+          lectures: lectures.map((n) => ({ name: n.name, title: n.title, folder: n.folder })),
+          missing: made ? (meta.lectures || []).filter((l) => l.problem).map((l) => l.title) : [],
+          // A lecture was added, or written again, after the guide was made.
+          stale: Boolean(made) && [fs.statSync(path.join(folder, 'course.json')).mtimeMs, ...lectures.map((n) => n.created)].some((t) => t > made) });
+      } catch (_) { /* skip broken folders */ }
+    }
+    return out.sort((a, b) => a.title.localeCompare(b.title));
   }
 
   // The summary or cheatsheet PDF, if it was made after the notes were last written.
@@ -161,17 +203,60 @@ class Store {
   // Only folders the app made, and not the recording that is running now.
   removable(folder) {
     const real = path.resolve(String(folder || ''));
-    const inside = ['notes', 'recordings'].some((k) => {
+    const inside = ['notes', 'recordings', 'courses'].some((k) => {
       const base = path.resolve(this.root, k) + path.sep;
       return real.startsWith(base) && real.length > base.length && !real.slice(base.length).includes(path.sep);
     });
     if (!inside || !fs.existsSync(real)) return { ok: false, reason: 'This folder was not made by the app, so it is not removed.' };
     if (this.rec && path.resolve(this.rec.dir) === real) return { ok: false, reason: 'This recording is still running. Stop it first.' };
     let title = path.basename(real);
-    for (const f of ['meta.json', 'session.json']) {
-      try { title = JSON.parse(fs.readFileSync(path.join(real, f), 'utf8')).title || title; break; } catch (_) { /* next */ }
+    for (const f of ['course.json', 'meta.json', 'session.json']) {
+      try { const d = JSON.parse(fs.readFileSync(path.join(real, f), 'utf8')); title = d.title || d.name || title; break; } catch (_) { /* next */ }
     }
     return { ok: true, title };
+  }
+
+  isRecording(input) {
+    return fs.existsSync(path.join(String(input || ''), 'session.json'));
+  }
+
+  // What a set of notes is made from. Two jobs with the same key read the same things.
+  jobKey(inputs, title, choices) {
+    const files = inputs.map((i) => {
+      try {
+        // A recording's own details file changes when its notes are made, so its sound and picture count.
+        const list = this.isRecording(i) ? fs.readdirSync(i).filter((f) => f.endsWith('.webm')).sort().map((f) => path.join(i, f)) : [i];
+        return [i, ...list.map((f) => { const s = fs.statSync(f); return `${path.basename(f)}:${s.size}:${Math.floor(s.mtimeMs)}`; })];
+      } catch (_) { return [i]; }
+    });
+    return JSON.stringify([files, title || '', choices || []]);
+  }
+
+  startJob(folder, key) { fs.writeFileSync(path.join(folder, 'job.json'), JSON.stringify({ key })); }
+
+  // A folder where the same notes were started, the inputs were read in full, and the
+  // run then stopped. Making the notes again goes on from there.
+  unfinishedJob(key) {
+    const dir = path.join(this.root, 'notes');
+    if (!fs.existsSync(dir)) return null;
+    for (const name of fs.readdirSync(dir).sort().reverse()) {
+      const folder = path.join(dir, name);
+      try {
+        if (fs.existsSync(path.join(folder, 'meta.json'))) continue;
+        if (JSON.parse(fs.readFileSync(path.join(folder, 'job.json'), 'utf8')).key !== key) continue;
+        const m = JSON.parse(fs.readFileSync(path.join(folder, 'material.json'), 'utf8'));
+        if (!m.warnings.length) return folder;
+      } catch (_) { /* not started by this version, or stopped before the inputs were read */ }
+    }
+    return null;
+  }
+
+  // Slide pictures seen in a video, for the check before the notes are written.
+  seenSlides(folder) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(folder, 'material.json'), 'utf8'));
+      return m.slides.filter((s) => s.image && Number.isFinite(s.time)).map((s) => ({ image: s.image, time: s.time }));
+    } catch (_) { return []; }
   }
 
   markNotesMade(folder, notesDir) {

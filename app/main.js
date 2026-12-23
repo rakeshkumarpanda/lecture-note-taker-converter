@@ -5,6 +5,7 @@ const {
 } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const { execFile } = require('child_process');
 
 const { Settings } = require('./lib/settings');
@@ -12,6 +13,7 @@ const { Engine } = require('./lib/engine');
 const { Store } = require('./lib/store');
 const { htmlToPdf, countPages } = require('./lib/pdf');
 const { captureLink, cancelCapture } = require('./lib/playback');
+const { readMoments, webAt, playable } = require('./lib/moments');
 const { Tools, TOOLS } = require('./lib/tools');
 
 const HOTKEYS = { mic: 'CommandOrControl+Shift+M', bookmark: 'CommandOrControl+Shift+B', question: 'CommandOrControl+Shift+D' };
@@ -102,18 +104,21 @@ function askQuestion() {
 }
 
 let micOnState = false;
+let pausedState = false;
 let miniBar = null;
 
 function setTrayRecording(on) {
   if (!tray) return;
-  tray.setToolTip(on ? `Lecture Notes: recording${micOnState ? ', your voice is captured' : ''}` : 'Lecture Notes');
+  tray.setToolTip(!on ? 'Lecture Notes' : pausedState ? 'Lecture Notes: paused'
+    : `Lecture Notes: recording${micOnState ? ', your voice is captured' : ''}`);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: on ? 'Recording…' : 'Not recording', enabled: false },
+    { label: !on ? 'Not recording' : pausedState ? 'Paused' : 'Recording…', enabled: false },
     { label: 'Show window', click: () => { if (win) { win.show(); win.focus(); } } },
     ...(on ? [
       { label: 'Capture my voice (Ctrl/Cmd+Shift+M)', type: 'checkbox', checked: micOnState, click: () => send('hotkey', 'mic') },
       { label: 'Add a question (Ctrl/Cmd+Shift+D)', click: askQuestion },
       { label: 'Mark this moment (Ctrl/Cmd+Shift+B)', click: () => send('hotkey', 'bookmark') },
+      { label: pausedState ? 'Resume recording' : 'Pause recording', click: () => send('hotkey', 'pause') },
       { label: 'Stop and make notes', click: () => send('hotkey', 'stop') },
     ] : []),
     { type: 'separator' },
@@ -123,12 +128,20 @@ function setTrayRecording(on) {
 
 // A small bar that floats above the meeting window, so the voice switch is
 // always one click away without leaving the call.
-const BAR = { width: 520, height: 64, askHeight: 112 };
+const BAR = { width: 600, height: 64, ask: 48, quiet: 30 };
+const barShows = { ask: false, quiet: false };
+function layoutBar() {
+  if (!miniBar || miniBar.isDestroyed()) return;
+  const [x, y] = miniBar.getPosition();
+  const height = BAR.height + (barShows.ask ? BAR.ask : 0) + (barShows.quiet ? BAR.quiet : 0);
+  if (miniBar.getSize()[1] !== height) miniBar.setBounds({ x, y, width: BAR.width, height });
+}
 function openMiniBar() {
   if (miniBar && !miniBar.isDestroyed()) return;
   const { screen } = require('electron');
   const area = screen.getPrimaryDisplay().workArea;
   const { width, height } = BAR;
+  Object.assign(barShows, { ask: false, quiet: false });
   miniBar = new BrowserWindow({
     width, height,
     x: Math.round(area.x + (area.width - width) / 2),
@@ -166,15 +179,49 @@ async function addSlides(outDir, onEvent) {
   }
 }
 
-async function makeNotes(inputs, title, slides = false) {
+// Paths of the files that come with the notes.
+function outputs(done, dir) {
+  const at = (name) => (name ? path.join(dir, name) : null);
+  return { outDir: dir, html: at('notes.html'), quiz: Boolean(done.study), flashcardsPath: at(done.flashcards), phonePath: at(done.phone),
+    srtPath: at((done.subtitles || []).find((f) => f.endsWith('.srt'))) };
+}
+
+// Shows the slide pictures and waits for the answer. The window itself goes on
+// after some minutes, so the notes do not wait for ever.
+let slideCheck = null; // { id, done, cancel }
+async function checkSlides(outDir) {
+  const found = store.seenSlides(outDir);
+  if (!found.length || !win || win.isDestroyed()) return [];
+  const slides = found.map((s) => ({ ...s, thumb: thumb(path.join(outDir, s.image)) }));
+  const id = `${Date.now()}`;
+  notify('Check the slides', 'The notes go on by themselves in 10 minutes.');
+  try {
+    return await new Promise((resolve, reject) => {
+      slideCheck = { id, done: (without) => resolve(found.map((s) => s.image).filter((i) => without.includes(i))), cancel: () => reject(new Error('Cancelled')) };
+      send('slides:check', { id, slides });
+    });
+  } finally { slideCheck = null; }
+}
+function thumb(file) {
+  const img = nativeImage.createFromPath(file);
+  return img.isEmpty() ? '' : `data:image/jpeg;base64,${img.resize({ width: 420 }).toJPEG(80).toString('base64')}`;
+}
+ipcMain.on('slides:checked', (_e, id, without) => { if (slideCheck && slideCheck.id === id) slideCheck.done(without || []); });
+
+async function makeNotes(inputs, title, slides = false, check = false) {
   // With slides, the notes fill the first part of the progress bar and the slides the rest.
   const share = slides ? 0.7 : 1;
   const scaled = (from, part) => (ev) => send('engine:event',
     typeof ev.percent === 'number' ? { ...ev, percent: from + ev.percent * part } : ev);
   const toWindow = scaled(0, share);
   await refreshProxy();
-  const outDir = store.newFolder('notes', title);
+  const d = settings.data;
+  const key = store.jobKey(inputs, title, [d.whisperModel, d.spokenLanguage, d.boardCapture]);
+  const started = store.unfinishedJob(key);
+  const outDir = started || store.newFolder('notes', title);
+  if (!started) store.startJob(outDir, key);
   send('engine:event', { type: 'step', message: 'Starting', percent: 0, outDir });
+  if (started) send('engine:event', { type: 'info', message: 'These notes were started before. Going on from there, without listening again.' });
   await engine.prepare();
   const needs = [];
   const onEvent = (ev) => {
@@ -184,7 +231,9 @@ async function makeNotes(inputs, title, slides = false) {
   let done;
   let firstError = null;
   try {
-    done = await engine.run(inputs, outDir, onEvent);
+    // A recording has its name saved with it.
+    done = started ? { check_slides: check }
+      : await engine.run(inputs, outDir, onEvent, inputs.some((i) => store.isRecording(i)) ? '' : title, check);
   } catch (e) {
     if (!needs.length || /Cancelled/.test(e.message)) throw e;
     firstError = e;
@@ -206,21 +255,21 @@ async function makeNotes(inputs, title, slides = false) {
     }
     if (replaced.some((x, i) => x !== inputs[i])) {
       send('engine:event', { type: 'step', message: 'Making the notes from the played video', percent: 5 });
-      done = await engine.run(replaced, outDir, toWindow);
+      done = await engine.run(replaced, outDir, toWindow, title, check);
     } else if (firstError) {
       throw firstError;
     }
   }
+  // The inputs are read and kept. What is left is writing the notes.
+  if ('check_slides' in done) done = await engine.rebuild(outDir, toWindow, done.check_slides ? await checkSlides(outDir) : []);
   toWindow({ type: 'step', message: 'Making the PDF', percent: 97 });
   const pdf = await makePdf(outDir);
   const deck = slides ? await addSlides(outDir, scaled(70, 0.3)) : {};
   const result = {
     ...done,
     ...deck,
-    outDir,
+    ...outputs(done, outDir),
     pdf,
-    html: path.join(outDir, 'notes.html'),
-    flashcardsPath: done.flashcards ? path.join(outDir, done.flashcards) : null,
   };
   notify('Your notes are ready', done.title || 'Lecture notes');
   return result;
@@ -259,11 +308,31 @@ async function makePdf(outDir) {
       return pdf;
     } catch (e) {
       if (attempt === 2) {
-        send('engine:event', { type: 'warning', message: `The PDF could not be made (${e.message}). Press "Open notes" to read them, or make the PDF again from My notes.` });
+        send('engine:event', { type: 'warning', message: `The PDF could not be made (${e.message}). Press "Open notes" and then "Open in browser" to read and print them, or make the PDF again from My notes.` });
       }
     }
   }
   return null;
+}
+
+// ------------------------------------------------------------ notes window
+// Notes open in the app's own window, where each topic, slide and question can play
+// its moment of the recording. "Open in browser" is one click away.
+const viewers = new Map(); // window contents id -> { file, folder }
+function openViewer(file, folder = null) {
+  if (!fs.existsSync(file)) return false;
+  const view = new BrowserWindow({
+    width: 1000, height: 860, title: 'Notes', icon: path.join(__dirname, 'src', 'icon.png'), autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, 'lib', 'viewer-preload.js'), contextIsolation: true, sandbox: true },
+  });
+  const id = view.webContents.id;
+  viewers.set(id, { file, folder });
+  view.on('closed', () => viewers.delete(id));
+  const outside = (url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); };
+  view.webContents.setWindowOpenHandler(({ url }) => { outside(url); return { action: 'deny' }; });
+  view.webContents.on('will-navigate', (e, url) => { e.preventDefault(); outside(url); });
+  view.loadFile(file);
+  return view;
 }
 
 // ------------------------------------------------------------ app
@@ -370,7 +439,7 @@ function runSmokeTest() {
       };
       await wait(1500);
       await shot('1-record');
-      await js("document.querySelector('#consent').click(); document.querySelector('#rec-slides').click(); document.querySelector('#rec-title').value = 'Smoke test';");
+      await js("document.querySelector('#consent').click(); for (const box of ['#rec-slides', '#rec-check']) if (!document.querySelector(box).checked) document.querySelector(box).click(); document.querySelector('#rec-title').value = 'Smoke test';");
       const mode = process.env.LNC_SMOKE_MIC || 'hotkey';
       await js(`document.querySelector('input[name=mic][value=${mode}]').click()`);
       await js("document.querySelector('#rec-start').click()");
@@ -416,14 +485,55 @@ function runSmokeTest() {
         await wait(200);
       }
       await shot('2d-questions');
+      // A break: paused from the floating bar (or the window), resumed from the window.
+      const press = "document.querySelector('#rec-pause').click()";
+      if (bar) await bar("document.getElementById('pause').click()"); else await js(press);
+      await wait(600);
+      const clock = () => js('state.recorder.elapsed()');
+      const [held, word] = [await clock(), await js("document.querySelector('#rec-state').textContent")];
+      if (bar && process.env.LNC_SCREENSHOTS) {
+        fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, '2e-paused-bar.png'), (await miniBar.webContents.capturePage()).toPNG());
+      }
+      await js('window.scrollTo(0, 0)');
+      await shot('2f-paused');
+      await wait(3000);
+      const [after, barWord] = [await clock(), bar ? await bar("document.getElementById('pause').textContent") : 'Resume'];
+      await js(press);
       await wait(2000);
+      const [ran, wordAfter] = [await clock(), await js("document.querySelector('#rec-state').textContent")];
+      console.log(`SMOKE pause: "${word}" bar="${barWord}" clock ${held} to ${after}, then "${wordAfter}" ${ran}`);
+      if (word !== 'Paused' || barWord !== 'Resume' || held !== after || wordAfter !== 'Recording' || ran < after + 1.5) {
+        throw new Error('pause did not work');
+      }
+      // The warning for a long silence shows in the window and makes the bar taller.
+      await js('SoundWatch.prototype.realUpdate = SoundWatch.prototype.update; SoundWatch.prototype.update = () => 130; true');
+      await wait(900);
+      const quiet = await js("document.querySelector('#rec-quiet').textContent");
+      const quietBar = bar ? [await bar("document.getElementById('quiet').textContent"), miniBar.getSize()[1]] : [quiet, 0];
+      if (bar && process.env.LNC_SCREENSHOTS) {
+        fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, '2g-quiet-bar.png'), (await miniBar.webContents.capturePage()).toPNG());
+      }
+      await js('SoundWatch.prototype.update = SoundWatch.prototype.realUpdate; true');
+      await wait(900);
+      console.log(`SMOKE quiet="${quiet}" bar=${JSON.stringify(quietBar)} then ${bar ? miniBar.getSize()[1] : 0}`);
+      if (!quiet || quietBar[0] !== quiet || (bar && (quietBar[1] <= BAR.height || miniBar.getSize()[1] >= quietBar[1]))) throw new Error('the sound warning did not show');
+      const stoppedAt = await clock();
       await js("document.querySelector('#rec-stop').click()");
+      let asked = 0;
       for (let i = 0; i < 480; i++) {
+        if (!asked && await js("!document.querySelector('#slide-check').classList.contains('hidden')")) {
+          asked = await js("document.querySelectorAll('#slide-pick img').length");
+          await wait(300);
+          await shot('2h-check-slides');
+          await js("document.querySelector('#slide-go').click()");
+        }
         const done = await js("!document.querySelector('#prog-done').classList.contains('hidden') || !document.querySelector('#prog-close').classList.contains('hidden')");
         if (done) break;
         await wait(250);
       }
       await shot('3-done');
+      console.log(`SMOKE slide check asked=${asked}`);
+      if (!asked) throw new Error('the slides were not shown for a check');
       const title = await js("document.querySelector('#prog-title').textContent");
       const step = await js("document.querySelector('#prog-step').textContent");
       const log = await js("Array.from(document.querySelectorAll('#prog-log li')).map(l => l.textContent).join('\\n')");
@@ -455,10 +565,46 @@ function runSmokeTest() {
       ok = ok && cards >= 1 && recs >= 1 && answer && answer.type === 'answer'
         && Array.isArray(sess.voiceSpans) && sess.voiceSpans.length === 1 && sess.voiceSpans[0].end > sess.voiceSpans[0].start
         && Boolean(sess.files && sess.files.mic);
+      console.log(`SMOKE duration=${sess.duration} recorder=${stoppedAt}`);
+      ok = ok && Math.abs(sess.duration - stoppedAt) < 1;
       const md = lib[0] ? fs.readFileSync(lib[0].markdown, 'utf8') : '';
       console.log(`SMOKE doubts=${JSON.stringify(sess.doubts)}`);
       ok = ok && sess.doubts.length === (bar ? 3 : 1) && sess.doubts.every((d) => d.time > 0)
         && md.includes('## Your questions') && md.includes(`my-question-${sess.doubts.length}`);
+      // One lecture as a course, with its guide, and the quiz as a Moodle file.
+      const saved = await js(`api.saveCourse({ name: 'Smoke course', lectures: [${JSON.stringify(lib[0].name)}] })`);
+      await js("document.querySelector('[data-tab=library]').click()");
+      await wait(600);
+      await js("[...document.querySelectorAll('#courses .note-card button')].find((b) => b.textContent === 'Make guide').click()");
+      for (let i = 0; i < 240 && !(store.courses().find((c) => c.folder === saved.folder) || {}).pdf; i++) await wait(250);
+      await wait(800);
+      await shot('4b-course-done');
+      await js("document.querySelector('#prog-close').click(); document.querySelector('#courses').scrollIntoView()");
+      await wait(500);
+      await shot('4c-courses');
+      const course = store.courses().find((c) => c.folder === saved.folder);
+      const quiz = await js(`api.quizFile(${JSON.stringify(saved.folder)}, 'gift')`);
+      console.log(`SMOKE course pdf=${course.pdf} stale=${course.stale} quiz=${quiz.ok} ${quiz.error || ''}`);
+      ok = ok && Boolean(course.pdf) && !course.stale && quiz.ok && fs.readFileSync(quiz.file, 'utf8').includes('\\\\(c^2');
+      // The lock switches every AI on the internet off, at once.
+      await js("document.querySelector('[data-tab=settings]').click()");
+      await wait(4000);
+      const tall = win.getSize();
+      win.setSize(1180, 1000);
+      await js("window.scrollTo(0, 0); if (document.querySelector('#s-spokenLanguage').length < 90) throw new Error('languages are missing')");
+      await wait(400);
+      await shot('7-settings');
+      await js("document.querySelector('#s-localOnly').click()");
+      for (let i = 0; i < 40 && (await js("document.querySelectorAll('#ai-cards .ai-card.off').length")) !== 4; i++) await wait(250);
+      await wait(1500);
+      await shot('7b-locked');
+      const [off, badge] = await js("[document.querySelectorAll('#ai-cards .ai-card.off').length, document.querySelector('#ai-badge').textContent]");
+      const lockFile = JSON.parse(fs.readFileSync(engine.writeSettings(), 'utf8')).local_only;
+      await js("document.querySelector('#s-localOnly').click()");
+      win.setSize(...tall);
+      console.log(`SMOKE lock off cards=${off} badge="${badge}" engine=${lockFile}`);
+      ok = ok && off === 4 && lockFile && badge.startsWith('Only on this computer');
+      ok = (await smokeViewers(lib[0], js, wait)) && ok;
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
     } catch (e) {
@@ -466,6 +612,37 @@ function runSmokeTest() {
       app.exit(1);
     }
   });
+}
+
+// The notes window plays a moment of the recording, and the sample opens and draws its formulas.
+async function smokeViewers(note, js, wait) {
+  const opened = async (call, name) => {
+    await js(call);
+    const id = [...viewers.keys()].pop();
+    const view = BrowserWindow.getAllWindows().find((w) => w.webContents.id === id);
+    const run = (code) => view.webContents.executeJavaScript(code, true);
+    for (let i = 0; i < 60 && !(await run('window.__notesReady === true').catch(() => false)); i++) await wait(250);
+    await wait(500);
+    const shot = async (n) => {
+      if (process.env.LNC_SCREENSHOTS) fs.writeFileSync(path.join(process.env.LNC_SCREENSHOTS, `${n}.png`), (await view.webContents.capturePage()).toPNG());
+    };
+    await shot(name);
+    return { view, run, shot };
+  };
+  const notes = await opened(`api.openNotes(${JSON.stringify(note.folder)})`, '5-notes-window');
+  const hear = await notes.run("document.querySelectorAll('.lnc-hear').length");
+  await notes.run("[...document.querySelectorAll('.lnc-hear')].pop().click()");
+  await wait(2500);
+  const [at, length] = await notes.run("(() => { const a = document.querySelector('audio'); return a ? [a.currentTime, a.duration] : [0, 0]; })()");
+  await notes.shot('5b-playing');
+  notes.view.close();
+  const sample = await opened('api.openSample()', '6-sample');
+  const [maths, drawn, bars] = await sample.run("[document.querySelectorAll('.katex').length, document.querySelectorAll('pre.mermaid svg').length, document.querySelectorAll('.lnc-bar').length]");
+  sample.view.close();
+  console.log(`SMOKE hear buttons=${hear} at=${at} of ${length}; sample maths=${maths} diagrams=${drawn}`);
+  console.log(`SMOKE receipt=${JSON.stringify(note.receipt)} phone=${Boolean(note.phone)} srt=${note.srt}`);
+  return hear >= 4 && at > 0.5 && length > 5 && maths > 5 && drawn === 2 && bars === 0
+    && Boolean(note.receipt) && note.receipt.recorded > 5 && Boolean(note.phone) && fs.existsSync(note.phone);
 }
 
 // ------------------------------------------------------------ IPC
@@ -483,6 +660,7 @@ ipcMain.handle('settings:get', () => settings.publicView());
 ipcMain.handle('settings:set', (_e, patch) => {
   const v = settings.update(patch || {});
   if (patch && 'pythonPath' in patch) engine.resetPython();
+  if (patch && 'localOnly' in patch) engine.writeSettings();
   return v;
 });
 
@@ -502,7 +680,8 @@ async function pullOllamaModel() {
     shell.openExternal('https://ollama.com/download');
     return { ok: false, error: 'Install Ollama from the page that just opened, start it, then press this button again.' };
   }
-  const model = settings.data.ollamaModel || OLLAMA_MODEL;
+  const chosen = settings.data.ollamaModel;
+  const model = chosen && !(settings.data.localOnly && /cloud$/i.test(chosen)) ? chosen : OLLAMA_MODEL;
   send('ai:log', { name: 'ollama', line: `Downloading ${model}. This is a few GB and can take a while.` });
   const res = await fetch(`${OLLAMA}/api/pull`, { method: 'POST', body: JSON.stringify({ model, stream: true }) });
   const reader = res.body.getReader();
@@ -552,15 +731,11 @@ ipcMain.handle('ai:test', async (_e, name) => {
   }
   return tools.test(name, extra);
 });
-// Gemini signs in on the web: Google AI Studio gives a free key in the browser.
+// Google AI Studio gives a free Gemini key in the browser.
 ipcMain.handle('ai:geminiWeb', async () => {
   if (!tools.locate('gemini')) await tools.install('gemini', (line) => send('ai:log', { name: 'gemini', line }));
   shell.openExternal('https://aistudio.google.com/apikey');
   return true;
-});
-ipcMain.handle('ai:geminiWindow', async () => {
-  try { return { ok: await tools.login('gemini', (line) => send('ai:log', { name: 'gemini', line })) }; }
-  catch (e) { return { ok: false, error: e.message }; }
 });
 // Some computers reach the internet only through a proxy set in system settings.
 // The browser part of the app follows it by itself, the AI tools do not, so it is
@@ -594,6 +769,7 @@ const EFFORTS = {
 const effortList = (keys) => keys.filter((k) => EFFORTS[k]).map((id) => ({ id, label: EFFORTS[id] }));
 let modelCache = null;
 async function listChatgptModels() {
+  if (settings.data.localOnly) return null;
   // Installed by the app, or already on this computer.
   const loc = tools.locate('codex') || { cmd: ['codex'], env: {} };
   return new Promise((resolve) => {
@@ -612,7 +788,9 @@ async function listChatgptModels() {
 async function listOllamaModels() {
   try {
     const r = await fetch(`${OLLAMA}/api/tags`);
-    return (await r.json()).models.map((m) => ({ id: m.name, label: m.name }));
+    // With the lock on, models that run on Ollama's own servers are left out, as the engine does.
+    return (await r.json()).models.filter((m) => !settings.data.localOnly || !(m.remote_host || /cloud$/i.test(m.name)))
+      .map((m) => ({ id: m.name, label: m.name }));
   } catch (_) { return []; }
 }
 ipcMain.handle('ai:models', async (_e, fresh) => {
@@ -638,8 +816,9 @@ ipcMain.handle('ai:models', async (_e, fresh) => {
       efforts: [{ id: 'on', label: 'Thinking on (better, slower)' }, { id: 'off', label: 'Thinking off (faster)' }],
     },
     'anthropic-api': {
-      models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-        { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
+      models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' }, { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+        { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' },
+        { id: 'claude-opus-5-5', label: 'Opus 5.5' }, { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
       efforts: effortList(['low', 'medium', 'high', 'max']),
     },
   };
@@ -695,6 +874,7 @@ ipcMain.handle('rec:start', (_e, { title, kinds }) => {
   registerHotkeys();
   blockerId = powerSaveBlocker.start('prevent-app-suspension');
   micOnState = false;
+  pausedState = false;
   setTrayRecording(true);
   if (!process.env.LNC_NO_MINIBAR) openMiniBar();
   return { dir };
@@ -722,28 +902,31 @@ ipcMain.handle('rec:doubts', (_e, list) => store.saveDoubts(list));
 ipcMain.handle('rec:abort', () => { unregisterHotkeys(); store.abortRecording(); closeMiniBar(); setTrayRecording(false); return true; });
 // The mini bar asks the main window to act (the recorder lives there).
 ipcMain.on('mini:action', (_e, action) => {
-  if (['mic', 'bookmark', 'stop', 'mic-on', 'mic-off'].includes(action)) send('hotkey', action);
+  if (['mic', 'bookmark', 'pause', 'stop', 'mic-on', 'mic-off'].includes(action)) send('hotkey', action);
   if (action === 'show' && win) { win.show(); win.focus(); }
 });
 ipcMain.on('mini:question', (_e, q) => send('bar:question', q));
 ipcMain.on('mini:ask-open', (_e, open) => {
   if (!miniBar || miniBar.isDestroyed()) return;
-  const [x, y] = miniBar.getPosition();
-  miniBar.setBounds({ x, y, width: BAR.width, height: open ? BAR.askHeight : BAR.height });
+  barShows.ask = Boolean(open);
+  layoutBar();
   // Give the keyboard back to the meeting window. A Mac panel never took the app's focus.
   if (!open && process.platform !== 'darwin') miniBar.blur();
 });
 // The main window reports recording state; the mini bar and tray follow it.
 ipcMain.on('rec:state', (_e, st) => {
-  const changed = Boolean(st.micOn) !== micOnState;
+  const changed = Boolean(st.micOn) !== micOnState || Boolean(st.paused) !== pausedState;
   micOnState = Boolean(st.micOn);
+  pausedState = Boolean(st.paused);
+  barShows.quiet = Boolean(st.quiet);
+  layoutBar();
   if (miniBar && !miniBar.isDestroyed()) miniBar.webContents.send('rec:state', st);
   if (changed && store && store.rec) setTrayRecording(true);
 });
 
-ipcMain.handle('notes:make', async (_e, { inputs, title, slides }) => {
+ipcMain.handle('notes:make', async (_e, { inputs, title, slides, check }) => {
   try {
-    const result = await makeNotes(inputs, title, Boolean(slides));
+    const result = await makeNotes(inputs, title, Boolean(slides), Boolean(check));
     // A recording remembers that its notes were made, for the "My notes" list.
     for (const input of inputs) store.markNotesMade(input, result && result.outDir);
     return { ok: true, result };
@@ -757,8 +940,7 @@ ipcMain.handle('notes:remake', async (_e, folder) => {
     await engine.prepare();
     const done = await engine.rebuild(folder, (ev) => send('engine:event', ev));
     const pdf = await makePdf(folder);
-    return { ok: true, result: { ...done, outDir: folder, pdf, html: path.join(folder, 'notes.html'),
-      flashcardsPath: done.flashcards ? path.join(folder, done.flashcards) : null } };
+    return { ok: true, result: { ...done, ...outputs(done, folder), pdf } };
   } catch (e) {
     return { ok: false, error: e.message, code: e.code };
   }
@@ -771,6 +953,33 @@ ipcMain.handle('notes:slides', async (_e, folder) => {
     const deck = path.join(folder, done.deck);
     notify('Your slides are ready', done.title || 'Lecture slides');
     return { ok: true, result: { title: done.title, outDir: folder, deck, deckSlides: done.deck_slides, deckAi: done.deck_ai } };
+  } catch (e) {
+    return { ok: false, error: e.message, code: e.code };
+  }
+});
+ipcMain.handle('notes:quiz', async (_e, folder, format) => {
+  try {
+    await engine.prepare();
+    const r = await engine.quiz(folder, format);
+    return r.type === 'quiz' ? { ok: true, file: path.join(folder, r.file) } : { ok: false, error: r.message };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+ipcMain.handle('course:list', () => store.courses());
+ipcMain.handle('course:save', (_e, course) => {
+  try { return { ok: true, folder: store.saveCourse(course || {}) }; } catch (e) { return { ok: false, error: e.message }; }
+});
+ipcMain.handle('course:make', async (_e, folder) => {
+  try {
+    const course = store.courses().find((c) => c.folder === folder);
+    if (!course || !course.lectures.length) throw new Error('This course has no lectures any more. Press Edit to choose some.');
+    await refreshProxy();
+    await engine.prepare();
+    const done = await engine.course(course.title, course.lectures.map((l) => l.folder), folder, (ev) => send('engine:event', ev));
+    const pdf = await makePdf(folder);
+    notify('Your course guide is ready', course.title);
+    return { ok: true, result: { ...done, ...outputs(done, folder), pdf } };
   } catch (e) {
     return { ok: false, error: e.message, code: e.code };
   }
@@ -808,6 +1017,38 @@ ipcMain.handle('notes:sheet', (_e, folder, kind) => {
   if (!sheetJobs.has(key)) sheetJobs.set(key, makeSheet(folder, kind).finally(() => sheetJobs.delete(key)));
   return sheetJobs.get(key);
 });
+ipcMain.handle('notes:open', (_e, folder) => Boolean(openViewer(path.join(folder, 'notes.html'), folder)));
+ipcMain.handle('sample:open', () => Boolean(openViewer(path.join(__dirname, 'src', 'sample', 'notes.html'))));
+ipcMain.handle('viewer:moments', (e) => {
+  const v = viewers.get(e.sender.id);
+  const m = v && v.folder ? readMoments(v.folder) : null;
+  return {
+    // The sample sits inside the app's own archive, which a browser cannot read.
+    browser: Boolean(v && v.folder),
+    moments: m && { topics: m.topics || {}, slides: m.slides || {}, questions: m.questions || {}, web: Boolean(m.media.url) },
+  };
+});
+ipcMain.handle('viewer:sound', async (e) => {
+  const v = viewers.get(e.sender.id);
+  const m = v && v.folder ? readMoments(v.folder) : null;
+  if (!m || !m.media.path) return { ok: false, error: 'There is no recording for these notes.' };
+  try {
+    return { ok: true, url: pathToFileURL(await playable(v.folder, m.media)).href };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+});
+ipcMain.handle('viewer:web', (e, seconds) => {
+  const v = viewers.get(e.sender.id);
+  const m = v && v.folder ? readMoments(v.folder) : null;
+  const url = m && webAt(m.media.url, Number(seconds) || 0);
+  if (url) shell.openExternal(url);
+  return Boolean(url);
+});
+ipcMain.handle('viewer:browser', (e) => {
+  const v = viewers.get(e.sender.id);
+  return v && v.folder ? shell.openPath(v.file) : false;
+});
 ipcMain.handle('recordings:list', () => store.recordings());
 // Removing notes or a recording moves its folder to the Trash (Recycle Bin on
 // Windows), so it can still be brought back.
@@ -817,7 +1058,8 @@ ipcMain.handle('item:remove', async (_e, folder, what) => {
   const r = await dialog.showMessageBox(win, {
     type: 'warning', buttons: ['Move to Trash', 'Keep'], defaultId: 1, cancelId: 1,
     message: `Remove ${what}?`,
-    detail: `"${check.title}" will be moved to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}. You can bring it back from there.`,
+    detail: `"${check.title}" will be moved to the ${process.platform === 'win32' ? 'Recycle Bin' : 'Trash'}. You can bring it back from there.${
+      path.basename(path.dirname(folder)) === 'courses' ? ' The notes of its lectures stay in My notes.' : ''}`,
   });
   if (r.response !== 0) return { ok: false, cancelled: true };
   try {
@@ -827,7 +1069,10 @@ ipcMain.handle('item:remove', async (_e, folder, what) => {
     return { ok: false, error: `Could not remove it: ${e.message}` };
   }
 });
-ipcMain.handle('notes:cancel', () => { const a = cancelCapture(); const b = engine.cancel(); return a || b; });
+ipcMain.handle('notes:cancel', () => {
+  if (slideCheck) slideCheck.cancel();
+  const a = cancelCapture(); const b = engine.cancel(); return a || b;
+});
 ipcMain.handle('notes:pdfAgain', async (_e, folder) => {
   const pdf = path.join(folder, 'notes.pdf');
   try {

@@ -19,6 +19,8 @@
       this.micOn = false;
       this.ctx = null;
       this.startedAt = 0;
+      this.pausedAt = null; // when the current pause began, or null while recording
+      this.pausedMs = 0; // all finished pauses together
       this.meterTimer = null;
       this.hasMeetingAudio = false;
     }
@@ -114,12 +116,51 @@
         for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
         return Math.min(1, peak / 64);
       };
-      this.meterTimer = setInterval(() => this.onLevel(level(meetingAn), level(micAn)), 150);
+      this.meterTimer = setInterval(() => {
+        if (this.paused) this.onLevel(0, 0);
+        else this.onLevel(level(meetingAn), level(micAn));
+      }, 150);
       return { hasMeetingAudio: this.hasMeetingAudio, hasMic: Boolean(micStream) };
     }
 
+    // Seconds recorded so far. Pauses do not count, so this always matches the
+    // position in the saved files. Marks, questions and voice spans rely on it.
     elapsed() {
-      return this.startedAt ? (performance.now() - this.startedAt) / 1000 : 0;
+      if (!this.startedAt) return 0;
+      const now = this.pausedAt === null ? performance.now() : this.pausedAt;
+      return (now - this.startedAt - this.pausedMs) / 1000;
+    }
+
+    get paused() { return this.pausedAt !== null; }
+
+    // All files pause and resume together, so they stay in line with each other.
+    setPaused(on) {
+      if (!this.startedAt || on === this.paused) return;
+      const live = Object.values(this.recorders).filter((r) => r.state !== 'inactive');
+      if (on) {
+        for (const r of live) r.pause();
+        this.pausedAt = performance.now();
+        // Save what is still in memory, so a crash during a long break loses nothing.
+        for (const r of live) r.requestData();
+      } else {
+        for (const r of live) r.resume();
+        this.pausedMs += performance.now() - this.pausedAt;
+        this.pausedAt = null;
+        this._refreshScreen();
+      }
+    }
+
+    // The system may send a picture only when the screen changes. A slide that
+    // changed during the break and then stays still would be missed. Showing the
+    // screen in one more place makes the browser send the current picture again.
+    _refreshScreen() {
+      const track = this.streams[0].getVideoTracks()[0];
+      if (!track || track.readyState !== 'live') return;
+      const copy = track.clone();
+      const view = document.createElement('video');
+      view.muted = true;
+      view.srcObject = new MediaStream([copy]);
+      setTimeout(() => { view.srcObject = null; copy.stop(); }, 1000);
     }
 
     setMic(on) {

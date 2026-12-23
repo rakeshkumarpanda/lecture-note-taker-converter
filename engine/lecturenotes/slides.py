@@ -18,11 +18,91 @@ def _small(frame: np.ndarray) -> np.ndarray:
     return cv2.resize(gray, (320, max(1, int(h * scale))), interpolation=cv2.INTER_AREA)
 
 
-def _changed(a: np.ndarray, b: np.ndarray) -> float:
-    """Percent of pixels that changed clearly between two small frames."""
+def _changed(a: np.ndarray, b: np.ndarray, ignore: np.ndarray | None = None) -> float:
+    """Percent of pixels that changed clearly between two small frames, outside the ignored area."""
     if a.shape != b.shape:
         return 100.0
-    return float(np.count_nonzero(cv2.absdiff(a, b) > 40)) * 100.0 / a.size
+    diff = cv2.absdiff(a, b) > 40
+    if ignore is not None and ignore.shape == diff.shape:
+        diff &= ~ignore
+    return float(np.count_nonzero(diff)) * 100.0 / a.size
+
+
+class MovingArea:
+    """Finds the part of the screen that moves nearly all the time, such as a webcam.
+
+    A face that moves would look like a new slide every second. The screen is cut into
+    small cells. A group of cells that changed in most of the last samples is ignored
+    when slides are compared, as one rectangle, because a webcam picture is one.
+
+    A video that fills most of the screen is not a webcam. The next slide often takes
+    its place, so that area counts again as soon as it holds still for a moment.
+    """
+    CELL = 10                # pixels of the small frame
+    WINDOW = 30              # samples looked back on
+    LEARN = 8                # samples needed before anything is ignored
+    BUSY = 0.5               # share of the samples in which a cell must have changed
+    VIDEO = 0.45             # share of the screen from which it is a video, not a webcam
+    CALM_VIDEO = 3           # still samples after which a video area counts again
+    CALM_WEBCAM = 25         # the same for a webcam: a person can sit still for a while
+
+    def __init__(self):
+        self.last: np.ndarray | None = None
+        self.moves: list[np.ndarray] = []
+        self.boxes: list[tuple[slice, slice, int]] = []      # rows, columns, samples it has been still
+        self.mask: np.ndarray | None = None
+
+    def feed(self, small: np.ndarray) -> np.ndarray | None:
+        """Returns the area to ignore from now on, or None."""
+        last, self.last = self.last, small
+        if last is None or last.shape != small.shape:
+            self.moves, self.boxes, self.mask = [], [], None
+            return None
+        h, w = small.shape
+        rows, cols = -(-h // self.CELL), -(-w // self.CELL)
+        diff = np.zeros((rows * self.CELL, cols * self.CELL), np.float32)
+        diff[:h, :w] = cv2.absdiff(last, small) > 25
+        moved = diff.reshape(rows, self.CELL, cols, self.CELL).mean(axis=(1, 3)) > 0.03
+        if moved.mean() > 0.8:
+            return self.mask         # the whole screen changed: a new slide, which says nothing about a webcam
+        self.moves = [*self.moves, moved][-self.WINDOW:]
+        if len(self.moves) >= self.LEARN:
+            busy = np.mean(self.moves, axis=0) >= self.BUSY
+            self._remember(busy, rows, cols)
+        kept = []
+        for r, c, still in self.boxes:
+            still = 0 if moved[r, c].any() else still + 1
+            share = (r.stop - r.start) * (c.stop - c.start) / (rows * cols)
+            if still < (self.CALM_VIDEO if share > self.VIDEO else self.CALM_WEBCAM):
+                kept.append((r, c, still))
+            else:
+                for m in self.moves:         # start afresh here, or the old movement would count again
+                    m[r, c] = False
+        self.boxes = kept
+        self.mask = None
+        if kept:
+            self.mask = np.zeros((h, w), bool)
+            for r, c, _ in kept:
+                self.mask[r.start * self.CELL:r.stop * self.CELL, c.start * self.CELL:c.stop * self.CELL] = True
+        return self.mask
+
+    def _remember(self, busy: np.ndarray, rows: int, cols: int) -> None:
+        # Cells with a small gap between them belong to the same moving picture.
+        joined = cv2.dilate(busy.astype(np.uint8), np.ones((3, 3), np.uint8))
+        count, _, stats, _ = cv2.connectedComponentsWithStats(joined)
+        for x, y, bw, bh, _ in stats[1:count]:
+            r, c = slice(int(y), int(y + bh)), slice(int(x), int(x + bw))
+            if np.count_nonzero(busy[r, c]) < 3:
+                continue             # a clock or a blinking cursor is too small to matter
+            # Boxes that overlap grow into one.
+            still = 0
+            for old in [b for b in self.boxes if b[0].start < r.stop and r.start < b[0].stop
+                        and b[1].start < c.stop and c.start < b[1].stop]:
+                self.boxes.remove(old)
+                r = slice(min(r.start, old[0].start), max(r.stop, old[0].stop))
+                c = slice(min(c.start, old[1].start), max(c.stop, old[1].stop))
+                still = max(still, old[2])
+            self.boxes.append((r, c, still))
 
 
 def _is_blank(small: np.ndarray) -> bool:
@@ -125,7 +205,7 @@ def extract_slides(video: str | Path, out_dir: str | Path, rel_prefix: str = "as
     pixels changed clearly since the last kept frame, and it then holds still
     for `stable_samples` samples. This skips mouse moves and transitions.
     Frames that match a slide already kept are skipped, so going back to an
-    earlier slide does not add a copy.
+    earlier slide does not add a copy. A webcam picture on the screen is ignored.
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -147,12 +227,14 @@ def extract_slides(video: str | Path, out_dir: str | Path, rel_prefix: str = "as
     index = start_index
 
     tracker = BoardTracker() if board else None
+    moving = MovingArea()
+    ignore: np.ndarray | None = None
 
     def keep(frame, small, t, from_board=False):
         nonlocal last_kept, index
         # A board picture that matches a slide already kept adds nothing.
         limit = 3.0 if from_board else threshold
-        if any(_changed(small, k) < limit for k in kept_small):
+        if any(_changed(small, k, ignore) < limit for k in kept_small):
             if not from_board:
                 last_kept = small
             return
@@ -185,16 +267,17 @@ def extract_slides(video: str | Path, out_dir: str | Path, rel_prefix: str = "as
         if not ok or frame is None:
             continue
         small = _small(frame)
+        ignore = moving.feed(small)
         if tracker is not None:
             keep_board(tracker.feed(frame, small, t))
         if _is_blank(small):
             candidate, candidate_count = None, 0
             continue
-        change = 100.0 if last_kept is None else _changed(last_kept, small)
+        change = 100.0 if last_kept is None else _changed(last_kept, small, ignore)
         if change < threshold:
             candidate, candidate_count = None, 0
             continue
-        if candidate is not None and _changed(candidate[1], small) < threshold / 2:
+        if candidate is not None and _changed(candidate[1], small, ignore) < threshold / 2:
             candidate_count += 1
         else:
             candidate, candidate_count = (frame, small, t), 1

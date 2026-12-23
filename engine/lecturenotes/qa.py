@@ -10,6 +10,8 @@ _QWORDS = re.compile(
     r"should|shall|may|might|isn't|aren't|don't|doesn't|didn't|can't|won't|so is|so does|sir|madam|professor)\b",
     re.I,
 )
+# Hindi question words written in English letters. In Hindi they can stand anywhere in the sentence.
+_HINDI = re.compile(r"\b(kya|kyun|kyu|kyon|kaise|kaisa|kaisi|kab|kahan|kaun|kaunsa|kaunsi|konsa|kitna|kitne|kitni)\b", re.I)
 _RHETORICAL = re.compile(r"\b(right|okay|ok|yeah|isn't it|you see|got it|clear)\?\s*$", re.I)
 
 
@@ -19,7 +21,7 @@ def is_question(text: str) -> bool:
         return False
     if t.endswith("?"):
         return not _RHETORICAL.search(t) and len(t.split()) >= 3
-    return bool(_QWORDS.match(t)) and len(t.split()) >= 5 and t.endswith(("?", "."))
+    return bool(_QWORDS.match(t) or _HINDI.search(t)) and len(t.split()) >= 5 and t.endswith(("?", "."))
 
 
 def find_qa(segments: list[Segment], max_answer_seconds: float = 120.0) -> list[QAPair]:

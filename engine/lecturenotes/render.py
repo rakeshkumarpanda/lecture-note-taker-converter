@@ -216,7 +216,8 @@ def box_recaps(body: str) -> str:
                   lambda m: f'<div class="recap">{m.group(1)}</div>\n', body, flags=re.S)
 
 
-def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None = None, sheet: str = "") -> Path:
+def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None = None, sheet: str = "",
+                lang: str = "en") -> Path:
     """Writes notes.html, or summary.html / cheatsheet.html when `sheet` names one."""
     out_dir = Path(out_dir)
     body, toc = markdown_to_html_body(md_text)
@@ -236,8 +237,9 @@ def render_html(md_text: str, title: str, out_dir: Path, vendor_dir: Path | None
         toc_html = f'<nav class="toc"><h2>Contents</h2><ol>{items}</ol></nav>'
     body = re.sub(r"(</h1>\s*<p><em>)(.*?)(</em></p>)", r'\1\2\3' + toc_html.replace("\\", "\\\\"), body, count=1, flags=re.S)
     body = body.replace("<p><em>", '<p class="meta"><em>', 1)
+    lang_attr = f' lang="{html.escape(lang)}"' if lang else ""
     page = f"""<!DOCTYPE html>
-<html lang="en">
+<html{lang_attr}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

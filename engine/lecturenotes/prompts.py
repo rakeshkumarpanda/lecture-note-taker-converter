@@ -28,6 +28,12 @@ FORMAT = """Output format (Markdown only, no preamble, no closing remarks):
   line after <summary> and before </details>.
 - Tables are allowed when they help compare things."""
 
+HINGLISH_NOTE = (
+    "The class was taught in a mix of Hindi and English. Hindi words in the transcript are written in English letters, "
+    "and the computer may have misheard some. Work out the meaning from the subject and the slides. Write the notes only "
+    "in the language asked for, and keep technical terms in English."
+)
+
 RECAP_RULES = """  Three to seven short bullets a student can read in under a minute to revise this whole topic: the main
   ideas, the formulas to remember (short ones, inline as $x^2$), and the one mistake to avoid. Each bullet must
   make sense on its own. No new facts, no pictures, no diagrams, no code blocks."""
@@ -250,8 +256,7 @@ SHEET TO SHORTEN
 """
 
 
-def wrapup_prompt(title_hint: str, section_digest: str, depth: str, notes_language: str) -> str:
-    quiz = {"quick": "five", "standard": "eight", "deep": "ten"}.get(depth, "ten")
+def wrapup_prompt(title_hint: str, notes: str, notes_language: str) -> str:
     lang = "" if notes_language.lower() == "english" else f"Write in {notes_language}.\n"
     return f"""{ROLE}
 
@@ -259,7 +264,7 @@ def wrapup_prompt(title_hint: str, section_digest: str, depth: str, notes_langua
 
 {FORMAT}
 
-{lang}Below are the headings and opening lines of the study notes already written for a lecture.
+{lang}Below are the study notes already written for a lecture. Long parts may be cut.
 {('The user called it: ' + title_hint) if title_hint else ''}
 
 Write the parts that go around those notes, in exactly this order:
@@ -272,26 +277,84 @@ TITLE: <a short, clear title for the whole lecture, on the first line, plain tex
   Every key formula from the notes in one place, each with a one-line meaning. Leave this out if there are none.
 ## Glossary
   A table: Term | Meaning in plain words. Cover every technical term in the notes.
-## Self-test quiz
-  {quiz} questions that test real understanding, mixed easy to hard, each with its answer inside
-  <details><summary>Show answer</summary> ... </details>.
 ## Where to go next
   Related topics to study next and trusted references (books, courses, official docs). Give links only when
   you are sure they exist.
 
 NOTES SO FAR
-{section_digest}
+{notes}
 """
 
 
-def flashcards_prompt(notes_digest: str) -> str:
-    return f"""From these study notes, write 20 to 40 flashcards that test the most important ideas.
-Plain, simple English. One fact or idea per card.
-Output only lines in the form: question<TAB>answer
-No numbering, no header, no other text.
+def study_prompt(notes: str, cards: int, quiz: int) -> str:
+    return f"""From the study notes below, write about {cards} flashcards and {quiz} quiz questions.
 
-NOTES
-{notes_digest}
+{PLAIN_ENGLISH}
+
+Rules:
+- Cover every topic in the notes, not only the first ones. Test the ideas, formulas and steps that matter most.
+- Use only facts that are in the notes. Each card and question must make sense on its own.
+- Do not name any person from the class, and do not write about who asked what.
+- A flashcard holds one fact or idea.
+- A quiz question has four choices and exactly one right answer. The wrong choices are mistakes a student could
+  really make. Mix easy and hard, and do not always put the right answer in the same place.
+- Work out every answer again before you write it down.
+- Maths inline as $x^2$. No pictures, tables or headings.
+- Write in the same language as the notes. Keep the capital words and the === lines in English, exactly as shown.
+
+Output only entries in this format:
+=== CARD
+TOPIC: <the "## " heading it belongs to, copied word for word>
+Q: <question>
+A: <answer>
+
+=== QUIZ
+TOPIC: <the "## " heading it belongs to, copied word for word>
+Q: <question>
+A: <choice>
+B: <choice>
+C: <choice>
+D: <choice>
+ANSWER: <the letter of the right choice>
+WHY: <one or two sentences on why it is right>
+
+NOTES TO TEST
+{notes}
+"""
+
+
+def course_prompt(name: str, summaries: str, notes_language: str, custom: str) -> str:
+    lang = "" if notes_language.lower() == "english" else f"Write in {notes_language}.\n"
+    extra = f"\nExtra instructions from the user:\n{custom.strip()}\n" if custom.strip() else ""
+    return f"""{ROLE}
+
+{PLAIN_ENGLISH}
+
+{lang}Below are the section summaries of every lecture in one course. Write the opening of a revision guide for the
+whole course. The summaries themselves are printed after your text, so do not repeat them one by one. Show how the
+lectures fit together.
+
+Write these parts, in this order:
+## How the course fits together
+  Four to eight bullets on how the ideas build on each other from lecture to lecture.
+## The big ideas
+  One "### " heading for each main idea of the course, five to ten in all. Under it, three to five short bullets with
+  what a student must know, joining what different lectures said about it.
+## Easy to mix up
+  A table: These two | How to tell them apart | Lectures. Only ideas from this course.
+## What to revise first
+  A numbered list, most important first, with one reason each.
+
+Rules:
+- End every bullet, table row and list item with the lectures it comes from, exactly like (Lecture 2) or
+  (Lectures 2 and 5). Use only the lecture numbers given below.
+- Use only facts that are in the summaries.
+- At most 1500 words. Markdown only, no preamble, no pictures, no diagrams, no HTML. Maths inline as $x^2$.
+{extra}
+COURSE: {name}
+
+LECTURES IN THE COURSE
+{summaries}
 """
 
 

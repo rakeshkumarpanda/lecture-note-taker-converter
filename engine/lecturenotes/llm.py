@@ -3,13 +3,14 @@
 Order when the backend is "auto":
   1. Claude, through Claude Code signed in with a Claude subscription (no extra cost)
   2. ChatGPT, through OpenAI's Codex CLI signed in with a ChatGPT subscription
-  3. Gemini, through the Gemini CLI signed in with a Google account
+  3. Gemini, through the Gemini CLI with a key from Google AI Studio (free to get)
   4. A free local model through Ollama
   5. The Claude API, when the user has added an API key
 When the user picks one AI in the app, that one goes first and the rest follow.
 
 If one fails during a run, the next one takes over, so a run never stops just
-because an AI is missing. With no AI at all, the engine still builds notes from
+because an AI is missing. With "only on this computer" on, just number 4 is allowed, and that
+is checked again before every request. With no AI at all, the engine still builds notes from
 the transcript and slides (see notes.basic_notes).
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import requests
 
@@ -44,6 +46,8 @@ class Backend:
     name = "base"
     label = "AI"
     image_mode = "text"         # 'files', 'attached' or 'text'
+    on_this_computer = False    # True only when nothing leaves the computer
+    s = Settings()
 
     def available(self) -> tuple[bool, str]:
         raise NotImplementedError
@@ -199,28 +203,23 @@ class ChatGPTBackend(Backend):
 
 # ---------------------------------------------------------------- Gemini (Gemini CLI)
 class GeminiBackend(Backend):
-    """Google Gemini through the Gemini CLI, signed in with a Google account (or a free Gemini API key)."""
+    """Google Gemini through the Gemini CLI, with a key from Google AI Studio."""
     name = "gemini"
-    label = "Gemini (your Google account)"
+    label = "Gemini (your key)"
     image_mode = "files"
 
     def __init__(self, s: Settings):
         self.s = s
         self.tool = find_tool("gemini", "GEMINI_BIN")
 
-    @staticmethod
-    def _signed_in() -> bool:
-        home = Path(os.environ.get("LNC_GEMINI_HOME", Path.home())) / ".gemini"
-        return (home / "oauth_creds.json").exists()
-
     def available(self) -> tuple[bool, str]:
         if not self.tool:
             return False, "not installed"
-        if self._signed_in():
-            return True, "signed in with Google"
+        # Google does not let other programs use a Google plan sign-in of the Gemini CLI, and can
+        # close the account of someone who does. So only a key from Google AI Studio is used.
         if self.s.gemini_api_key or os.environ.get("GEMINI_API_KEY"):
-            return True, "using a Gemini API key"
-        return False, "not signed in"
+            return True, "using your Gemini key"
+        return False, "no Gemini key yet"
 
     def generate(self, req: Request) -> str:
         import re
@@ -233,8 +232,9 @@ class GeminiBackend(Backend):
         args = ["-p", head]
         if self.s.gemini_model:
             args += ["-m", self.s.gemini_model]
-        extra = {}
-        if not self._signed_in() and self.s.gemini_api_key:
+        # Without this it refuses to run in a folder it has not asked about.
+        extra = {"GEMINI_CLI_TRUST_WORKSPACE": "true"}
+        if self.s.gemini_api_key:
             extra["GEMINI_API_KEY"] = self.s.gemini_api_key
         try:
             proc = self.tool.run(args, timeout=self.s.claude_timeout, input=req.prompt, cwd=str(req.workdir),
@@ -256,22 +256,37 @@ VISION_HINTS = ("vl", "vision", "llava", "gemma3", "minicpm-v", "moondream", "ll
 class OllamaBackend(Backend):
     name = "ollama"
     label = "free local AI (Ollama)"
+    on_this_computer = True
 
     def __init__(self, s: Settings):
         self.s = s
         self.model = s.ollama_model
         self.host = s.ollama_host.rstrip("/")
+        self.web = requests.Session()
+        self.here = (urlsplit(self.host).hostname or "") in ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+        if self.here:
+            self.web.trust_env = False       # a proxy set for the internet must not see it
 
     @property
     def image_mode(self) -> str:  # type: ignore[override]
         return "attached" if any(h in (self.model or "").lower() for h in VISION_HINTS) else "text"
 
     def _installed(self) -> list[str]:
-        r = requests.get(f"{self.host}/api/tags", timeout=5)
+        r = self.web.get(f"{self.host}/api/tags", timeout=5, allow_redirects=not self.s.local_only)
         r.raise_for_status()
-        return [m["name"] for m in r.json().get("models", [])]
+        models = r.json().get("models", [])
+        if self.s.local_only:
+            models = [m for m in models if not self.runs_elsewhere(m)]
+        return [m["name"] for m in models]
+
+    @staticmethod
+    def runs_elsewhere(model: dict) -> bool:
+        """Ollama also lists models that run on its own servers. Their names end in "cloud"."""
+        return bool(model.get("remote_host") or model.get("remote_model")) or model["name"].lower().endswith("cloud")
 
     def available(self) -> tuple[bool, str]:
+        if self.s.local_only and not self.here:
+            return False, "Ollama is set to another computer, which is not allowed now"
         try:
             names = self._installed()
         except Exception:
@@ -303,7 +318,8 @@ class OllamaBackend(Backend):
         if self.s.ollama_think in ("on", "off"):
             body["think"] = self.s.ollama_think == "on"
         try:
-            r = requests.post(f"{self.host}/api/chat", json=body, timeout=self.s.ollama_timeout)
+            r = self.web.post(f"{self.host}/api/chat", json=body, timeout=self.s.ollama_timeout,
+                              allow_redirects=not self.s.local_only)
             r.raise_for_status()
             text = r.json().get("message", {}).get("content", "")
         except Exception as exc:
@@ -358,6 +374,7 @@ class MockBackend(Backend):
     """Writes predictable notes. Used by the tests and by --backend mock."""
     name = "mock"
     label = "test AI"
+    on_this_computer = True
     image_mode = "files"
 
     def __init__(self, s: Settings | None = None):
@@ -382,9 +399,7 @@ class MockBackend(Backend):
             return ("TITLE: Test Lecture\n\n## Overview\n\n- The lecture covers a test topic.\n\n"
                     "## Concept map\n\n```mermaid\nflowchart LR\n  A[\"Idea\"] --> B[\"Result\"]\n```\n\n"
                     "## Formula sheet\n\n$$E = mc^2$$\n\n## Glossary\n\n| Term | Meaning |\n| --- | --- |\n"
-                    "| Energy | The ability to do work |\n\n## Self-test quiz\n\n1. What is energy?\n\n"
-                    "<details><summary>Show answer</summary>\n\nThe ability to do work.\n\n</details>\n\n"
-                    "## Where to go next\n\n- Physics basics\n")
+                    "| Energy | The ability to do work |\n\n## Where to go next\n\n- Physics basics\n")
         if p.startswith("You are a careful professor checking study notes"):
             body = p.split("NOTES TO CHECK\n", 1)[1].strip()
             return body.replace("Idea from part", "Checked idea from part")
@@ -396,8 +411,16 @@ class MockBackend(Backend):
                                for n in re.findall(r"^QUESTION (\d+) ", listed[1], re.M))
         if "QUESTION\n" in p and "Answer the student's question" in p:
             return "## Answer\n\nThe answer uses $a^2 + b^2 = c^2$. See **Topic 1**."
-        if "flashcards" in p:
-            return "What is energy?\tThe ability to do work.\nWhat is c?\tThe speed of light."
+        if "LECTURES IN THE COURSE\n" in p:
+            return ("## How the course fits together\n\n- We utilize the first idea in the second. (Lectures 1 and 2)\n"
+                    "- A wrong one. (Lecture 99)\n\n## The big ideas\n\n### Squares\n\n- $a^2 + b^2 = c^2$ (Lecture 1)\n")
+        if "NOTES TO TEST\n" in p:
+            import re
+            topic = re.search(r"^## (.+)$", p.split("NOTES TO TEST\n", 1)[1], re.M).group(1)
+            return (f"=== CARD\nTOPIC: {topic}\nQ: What is energy?\nA: The ability to do work.\n\n"
+                    f"=== CARD\nTOPIC: {topic}\nQ: What is $c$?\nA: The speed of light.\n\n"
+                    f"=== QUIZ\nTOPIC: {topic}\nQ: What does $a^2 + b^2$ equal?\nA: $c$\nB: $c^2$\nC: $2c$\nD: $ab$\n"
+                    "ANSWER: B\nWHY: This is the rule for right triangles.\n")
         import re
         part = re.search(r"This is part (\d+)", p)
         n = part.group(1) if part else "1"
@@ -456,9 +479,13 @@ def resolve_chain(s: Settings, log=None) -> list[Backend]:
         return []
     names = s.backend_order if s.backend == "auto" else [s.backend] + [n for n in s.backend_order if n != s.backend]
     chain: list[Backend] = []
+    if s.local_only and log:
+        log("Only on this computer: no AI on the internet is used.")
     for name in names:
         cls = BACKENDS.get(name)
         if not cls:
+            continue
+        if s.local_only and not cls.on_this_computer:
             continue
         be = cls(s)
         ok, why = be.available()
@@ -484,8 +511,11 @@ class FallbackWriter:
     PASSING = ("overloaded", "529", "500", "502", "503", "504", "econnreset", "connection", "network",
                "temporarily", "try again", "timed out", "socket", "429", "rate limit", "internal server error")
 
-    def __init__(self, chain: list[Backend], log=None):
+    def __init__(self, chain: list[Backend], log=None, store=None):
         self.chain = list(chain)
+        self.store = store           # keeps finished answers on disk, see keep.AnswerStore
+        self.reused = 0              # answers taken from disk
+        self.failed = 0              # requests no AI could answer
         self.log = log or (lambda m: None)
         self.used: list[str] = []
 
@@ -502,20 +532,39 @@ class FallbackWriter:
 
     def generate(self, build) -> str | None:
         """`build(image_mode)` returns the Request, so the prompt matches each AI's image support."""
+        # The text form of the prompt is the same for every AI, so a part stays finished
+        # when the next run uses another one.
+        key = build("text").prompt if self.store else ""
+        kept = self.store.get(key) if self.store else None
+        if kept:
+            self.reused += 1
+            self._mark_used(kept[1])
+            return kept[0]
         while self.chain:
             be = self.chain[0]
+            # The lock can be switched on while notes are being made.
+            if not be.on_this_computer and be.s.locked_now():
+                self.log(f"{be.label} is not used any more, because only this computer may be used now.")
+                self.chain.pop(0)
+                continue
             for attempt, wait in enumerate((*self.RETRY_WAITS, None)):
                 try:
                     text = be.generate(build(be.image_mode))
-                    if be.label not in self.used:
-                        self.used.append(be.label)
+                    self._mark_used(be.label)
+                    if self.store:
+                        self.store.put(key, text, be.label)
                     return text
                 except Exception as exc:
-                    if wait is not None and self.passing(exc):
+                    if wait is not None and self.passing(exc) and (be.on_this_computer or not be.s.locked_now()):
                         self.log(f"{be.label} had a short problem ({str(exc)[:160]}). Trying again in {wait} seconds.")
                         time.sleep(wait)
                         continue
                     self.log(f"{be.label} failed ({str(exc)[:300]}). Switching to the next AI.")
                     self.chain.pop(0)
                     break
+        self.failed += 1
         return None
+
+    def _mark_used(self, label: str) -> None:
+        if label not in self.used:
+            self.used.append(label)

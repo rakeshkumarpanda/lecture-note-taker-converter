@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="bar">
-    <span class="dot" title="Recording"></span>
+    <span id="dot" class="dot" title="Recording"></span>
     <span id="t" class="time">00:00</span>
     <label class="switch" title="Capture my voice (Ctrl/Cmd+Shift+M)">
       <input id="mic" type="checkbox" role="switch" aria-label="Capture my voice">
@@ -18,9 +18,11 @@
     <span class="meter" aria-hidden="true"><span id="lvl"></span></span>
     <button id="ask" title="Add a question for your notes (Ctrl/Cmd+Shift+D)" aria-expanded="false">Ask</button>
     <button id="mark" title="Mark this moment (Ctrl/Cmd+Shift+B)">Mark</button>
+    <button id="pause" title="Pause for a break">Pause</button>
     <button id="stop" class="stop" title="Stop and make notes">Stop</button>
     <button id="show" class="ghost" title="Open the app window">&#9634;</button>
   </div>
+  <div id="quiet" class="quiet hidden" role="status"></div>
   <form id="ask-row" class="ask-row hidden">
     <input id="ask-text" type="text" placeholder="Type your doubt, then press Enter" aria-label="Your question" autocomplete="off">
     <button type="submit">Add</button>

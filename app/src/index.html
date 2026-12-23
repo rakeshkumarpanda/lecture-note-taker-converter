@@ -51,17 +51,23 @@
         </div>
         <label class="consent"><input id="consent" type="checkbox">
           <span id="consent-text">Everyone on this call knows it is being recorded, or I have the right to record it.</span></label>
+        <button id="consent-copy" class="link small">Copy a message for the meeting chat</button>
         <label class="check"><input id="rec-slides" type="checkbox" class="want-slides">
           <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
+        <label class="check"><input id="rec-check" type="checkbox" class="want-check">
+          <span>Let me check the slide pictures before the AI writes. The app goes on by itself after 10 minutes.</span></label>
         <button id="rec-start" class="primary big" disabled>Start recording</button>
         <p id="rec-hint" class="muted small"></p>
       </div>
 
       <div id="rec-live" class="hidden">
         <div class="live-head">
-          <span class="dot"></span><span>Recording</span><span id="rec-timer" class="timer">00:00</span>
+          <span class="dot"></span><span id="rec-state" role="status">Recording</span><span id="rec-timer" class="timer">00:00</span>
+          <button id="rec-pause" class="ghost">Pause</button>
         </div>
         <p id="rec-live-help" class="muted">You can minimise this window. Recording keeps going in the background.</p>
+        <p id="rec-paused-help" class="paused-help hidden">Nothing is being recorded now. Press <b>Resume</b> to continue in the same recording.</p>
+        <p id="rec-quiet" class="paused-help hidden" role="status"></p>
         <div class="meters">
           <div><span>Meeting sound</span><div class="meter"><div id="meter-meeting"></div></div></div>
           <div><span>Your mic</span><div class="meter"><div id="meter-mic"></div></div></div>
@@ -114,6 +120,8 @@
       <label class="field">Name (optional)<input id="files-title" type="text"></label>
       <label class="check"><input id="files-slides" type="checkbox" class="want-slides">
           <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
+      <label class="check"><input id="files-check" type="checkbox" class="want-check">
+          <span>Let me check the slide pictures of a video before the AI writes. The app goes on by itself after 10 minutes.</span></label>
       <button id="files-go" class="primary big" disabled>Make notes</button>
     </section>
 
@@ -124,6 +132,12 @@
         <input id="lib-search" type="search" placeholder="Search all notes">
       </div>
       <div id="library" class="library"></div>
+      <div class="row-between section-gap">
+        <h3>Courses</h3>
+        <button id="course-new" class="ghost">New course</button>
+      </div>
+      <p class="muted small">Put the lectures of one subject together. You get one revision guide, one formula sheet and one mixed test.</p>
+      <div id="courses" class="library"></div>
       <h3 class="section-gap">Recordings</h3>
       <p class="muted small">Every recording is kept here, even if the app closed early. Make notes from any of them again.</p>
       <div id="recordings" class="library"></div>
@@ -134,9 +148,12 @@
       <h2>Settings</h2>
       <div id="ai-section">
         <h3>Which AI writes your notes</h3>
-        <p class="muted small">Pick one and sign in with the account you already pay for. Nothing to type in a terminal.
+        <p class="muted small">There are three ways to get one. Each card says what the notes are like, what it costs and where your lecture goes.
           If the chosen AI is not ready, the app moves to the next one, and at the very end makes basic notes without AI.</p>
-        <div id="ai-cards" class="ai-cards"></div>
+        <label class="check lock"><input id="s-localOnly" type="checkbox">
+          <span><strong>Only on this computer.</strong> Nothing from your lectures is sent to an AI on the internet, also not when the local AI fails.
+            Use it for private classes. Video links and the speech model are still downloaded.</span></label>
+        <div id="ai-cards"></div>
         <pre id="ai-log" class="doctor hidden"></pre>
       </div>
       <h3 class="section-gap">More settings</h3>
@@ -146,7 +163,7 @@
             <option value="auto">Automatic: the first AI that is signed in</option>
             <option value="claude-code">Claude (your Claude subscription)</option>
             <option value="chatgpt">ChatGPT (your ChatGPT subscription)</option>
-            <option value="gemini">Gemini (your Google account)</option>
+            <option value="gemini">Gemini (your key)</option>
             <option value="ollama">Free local AI (Ollama)</option>
             <option value="anthropic-api">Claude API key</option>
             <option value="none">No AI (organised transcript only)</option>
@@ -162,8 +179,8 @@
         <label class="field">Write the notes in
           <input id="s-notesLanguage" type="text" placeholder="English">
         </label>
-        <label class="field">Spoken language (empty = detect)
-          <input id="s-spokenLanguage" type="text" placeholder="for example en, hi, es">
+        <label class="field">Language spoken in class
+          <select id="s-spokenLanguage"></select>
         </label>
         <label class="field">Speech model
           <select id="s-whisperModel">
@@ -206,8 +223,14 @@
       <div class="bar"><div id="prog-bar"></div></div>
       <p id="prog-step" class="step"></p>
       <ul id="prog-log" class="log"></ul>
+      <div id="slide-check" class="hidden">
+        <p class="muted">Untick the pictures that should not be in the notes. The notes go on by themselves after 10 minutes without a change.</p>
+        <div id="slide-pick" class="slide-picks"></div>
+        <div class="row"><button id="slide-go" class="primary">Write the notes</button><span id="slide-count" class="muted small" role="status"></span></div>
+      </div>
       <div id="prog-done" class="hidden">
         <p id="prog-summary"></p>
+        <ul id="receipt" class="receipt"></ul>
         <div class="row">
           <button id="dl-pdf" class="primary big">Download PDF</button>
           <button id="dl-deck" class="primary big hidden">Download slides</button>
@@ -215,7 +238,10 @@
           <button id="dl-summary" class="ghost" title="The whole lecture in 5 pages or less">Summary PDF</button>
           <button id="dl-cheatsheet" class="ghost" title="Formulas and key facts in 3 pages or less">Cheatsheet PDF</button>
           <button id="open-html" class="ghost">Open notes</button>
+          <button id="dl-phone" class="ghost hidden" title="Summary, cards and quiz in one file for your phone. Works without internet.">Phone pack</button>
           <button id="dl-cards" class="ghost hidden">Download flashcards</button>
+          <button id="dl-quiz" class="ghost hidden" title="For Moodle, Canvas or a spreadsheet">Quiz file</button>
+          <button id="dl-srt" class="ghost hidden" title="The words with their times, for video players">Subtitles</button>
           <button id="open-folder" class="ghost">Show folder</button>
         </div>
       </div>
@@ -225,6 +251,36 @@
         <button id="prog-cancel" class="link">Cancel</button>
         <button id="prog-close" class="link hidden">Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- COURSE -->
+  <div id="course-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="course-title">
+    <div class="sheet-body">
+      <h2 id="course-title">New course</h2>
+      <label class="field">Name of the course
+        <input id="course-name" type="text" placeholder="For example: Data Structures">
+      </label>
+      <p class="muted small">Tick the lectures that belong to it.</p>
+      <div id="course-lectures" class="course-lectures"></div>
+      <div class="row">
+        <button id="course-save" class="primary">Save</button>
+        <button id="course-close" class="link">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- QUIZ FILE -->
+  <div id="quiz-sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="quiz-title">
+    <div class="sheet-body">
+      <h2 id="quiz-title">Use the quiz in another program</h2>
+      <p class="muted">Check the questions first. The AI wrote them.</p>
+      <div class="quiz-kinds">
+        <button class="ghost" data-quiz="gift"><strong>Moodle</strong><br><span class="muted small">GIFT file. In Moodle: Question bank, Import, GIFT format.</span></button>
+        <button class="ghost" data-quiz="qti"><strong>Canvas</strong><br><span class="muted small">QTI file. In Canvas: Settings, Import Course Content, QTI .zip file.</span></button>
+        <button class="ghost" data-quiz="csv"><strong>Spreadsheet</strong><br><span class="muted small">CSV file for Excel, Google Sheets and other quiz tools.</span></button>
+      </div>
+      <div class="row"><button id="quiz-close" class="link">Close</button></div>
     </div>
   </div>
 
@@ -249,15 +305,16 @@
     <div class="sheet-body wide">
       <h2 id="welcome-title">Welcome. Three quick steps and you are ready.</h2>
       <ol class="steps">
-        <li><strong>Pick the AI that writes your notes.</strong> Press Connect on the one you already pay for and sign in on the web page that opens.
-          No subscription? Choose Free local AI, or just carry on and the app makes basic notes.
-          <div id="welcome-cards" class="ai-cards"></div>
+        <li><strong>Pick the AI that writes your notes.</strong> Sign in with a plan you pay for, use a key, or run a free AI on this computer.
+          You can also carry on without one, and the app makes basic notes.
+          <div id="welcome-cards"></div>
           <pre id="welcome-log" class="doctor hidden"></pre></li>
         <li id="welcome-perm"><strong>Allow screen recording.</strong> <span id="welcome-perm-text" class="muted"></span>
           <button id="welcome-perm-btn" class="ghost hidden">Open the setting</button></li>
         <li><strong>That is it.</strong> The speech model downloads by itself the first time you make notes. This needs internet once.</li>
       </ol>
       <div class="row sheet-foot">
+        <button id="welcome-sample" class="ghost">See sample notes</button>
         <button id="welcome-done" class="primary big">Start using the app</button>
       </div>
     </div>
@@ -280,7 +337,12 @@
 
   <div id="toast" class="toast hidden"></div>
   <script src="recorder.js"></script>
+  <script src="soundwatch.js"></script>
+  <script src="receipt.js"></script>
+  <script src="consent.js"></script>
   <script src="renderer.js"></script>
+  <script src="slidecheck.js"></script>
+  <script src="courses.js"></script>
   <script src="doubts.js"></script>
   <script src="tour.js"></script>
 </body>

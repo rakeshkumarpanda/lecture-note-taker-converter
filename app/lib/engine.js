@@ -134,6 +134,15 @@ class Engine {
 
   resetPython() { this._python = null; }
 
+  // A running job reads this file again before each request, so the lock
+  // "only on this computer" works from the moment it is switched on.
+  writeSettings() {
+    const file = path.join(this.app ? this.app.getPath('userData') : engineDir(this.app), 'engine-settings.json');
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(this.settings.engineSettings(), null, 1));
+    fs.renameSync(`${file}.tmp`, file);
+    return file;
+  }
+
   _base(args) {
     const py = this.python();
     if (!py) {
@@ -142,8 +151,7 @@ class Engine {
       throw err;
     }
     const dir = engineDir(this.app);
-    const settingsFile = path.join(this.app ? this.app.getPath('userData') : dir, 'engine-settings.json');
-    fs.writeFileSync(settingsFile, JSON.stringify(this.settings.engineSettings(), null, 1));
+    const settingsFile = this.writeSettings();
     const full = py[1] === '__bundled__'
       ? [...args, '--settings', settingsFile]
       : [...py.slice(1), '-m', 'lecturenotes', ...args, '--settings', settingsFile];
@@ -154,11 +162,13 @@ class Engine {
     const extra = { LNC_NODE: process.execPath, ELECTRON_RUN_AS_NODE: '1', ...this.extraEnv() };
     // Also as a variable, so "Check setup" finds the app's own copy too.
     if (ff) extra.FFMPEG_PATH = ff;
-    const key = this.settings.apiKey();
-    if (key) extra.ANTHROPIC_API_KEY = key;
-    const gkey = this.settings.secret('geminiKeyEnc');
-    if (gkey) extra.GEMINI_API_KEY = gkey;
-    return { cmd: py[0], args: full, cwd: dir, env: engineEnv(dir, extra) };
+    const env = engineEnv(dir, extra);
+    const keys = { ANTHROPIC_API_KEY: this.settings.apiKey(), GEMINI_API_KEY: this.settings.secret('geminiKeyEnc') };
+    for (const [name, key] of Object.entries(keys)) {
+      if (this.settings.data.localOnly) delete env[name];
+      else if (key) env[name] = key;
+    }
+    return { cmd: py[0], args: full, cwd: dir, env };
   }
 
   doctor() {
@@ -176,14 +186,24 @@ class Engine {
     });
   }
 
-  run(inputs, outDir, onEvent) {
+  run(inputs, outDir, onEvent, title = '', checkSlides = false) {
     const args = ['process', ...inputs, '-o', outDir, '--json'];
+    if (title) args.push(`--title=${title}`);
+    if (checkSlides) args.push('--check-slides');
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._stream(args, onEvent);
   }
 
-  rebuild(folder, onEvent) {
-    const args = ['rebuild', folder, '--json'];
+  // `without` lists slide pictures to leave out, as written in material.json.
+  rebuild(folder, onEvent, without = []) {
+    const args = ['rebuild', folder, '--json', ...without.map((s) => `--without-slide=${s}`)];
+    if (this.vendorDir) args.push('--vendor', this.vendorDir);
+    return this._stream(args, onEvent);
+  }
+
+  // One revision guide and mixed test from several notes folders.
+  course(name, folders, outDir, onEvent) {
+    const args = ['course', ...folders, '-o', outDir, `--name=${name}`, '--json'];
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._stream(args, onEvent);
   }
@@ -202,6 +222,11 @@ class Engine {
     const args = ['sheet', folder, kind, '--json'];
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._answer(args);
+  }
+
+  // format is 'gift' (Moodle), 'qti' (Canvas) or 'csv'.
+  quiz(folder, format) {
+    return this._answer(['quiz', folder, '--format', format, '--json']);
   }
 
   // Short jobs that reply with one JSON line. They can run while notes are being made.

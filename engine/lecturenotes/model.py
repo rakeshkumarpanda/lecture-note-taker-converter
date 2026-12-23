@@ -61,6 +61,8 @@ class Material:
     doubts: list[Doubt] = field(default_factory=list)
     title_hint: str = ""
     warnings: list[str] = field(default_factory=list)
+    tracks: list[dict] = field(default_factory=list)      # length and quiet gaps of each recording (coverage.py)
+    media: list[dict] = field(default_factory=list)       # where the sound can be played: {"path"} or {"url"}
 
     def to_dict(self) -> dict:
         return asdict(self)

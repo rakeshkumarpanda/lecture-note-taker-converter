@@ -1,5 +1,5 @@
 // Installs and signs in to the AI tools that write the notes with the user's own
-// subscription: Claude Code (Claude), Codex (ChatGPT) and Gemini CLI (Google).
+// subscription, or a key: Claude Code (Claude), Codex (ChatGPT) and Gemini CLI (Google).
 //
 // Everything happens inside the app. The tools are installed into the app's own
 // folder with a bundled copy of npm, run by the app's built-in Node.js
@@ -38,9 +38,11 @@ const TOOLS = {
   gemini: {
     pkg: '@google/gemini-cli',
     label: 'Gemini',
-    plan: 'any Google account (Google AI Pro gives more use)',
-    loginArgs: null, // Gemini CLI signs in from its own first screen, see loginGemini()
-    logoutArgs: null,
+    plan: 'a key from Google AI Studio',
+    // Used with a key only. Google does not let other programs use the sign-in of a Google plan.
+    // Its own folder keeps an older Google sign-in on this computer from being picked up.
+    homeVar: 'GEMINI_CLI_HOME',
+    setVars: { GEMINI_CLI_TRUST_WORKSPACE: 'true' }, // it refuses to run in a folder it has not asked about
     testArgs: ['-p', 'Reply with the single word OK.'],
     clearVars: [],
   },
@@ -69,7 +71,7 @@ class Tools {
   toolEnv(name) {
     const t = TOOLS[name];
     const p = this.pathWithNode();
-    const env = { ...this.proxy, [p.key]: p.value };
+    const env = { ...this.proxy, [p.key]: p.value, ...t.setVars };
     for (const k of t.clearVars || []) env[k] = null;
     const home = this.home(name);
     if (home) env[t.homeVar] = home;
@@ -213,7 +215,6 @@ class Tools {
       onLine(`Getting ${TOOLS[name].label} ready inside the app first. This takes a minute or two.`);
       await this.install(name, onLine);
     }
-    if (name === 'gemini') return this.loginGemini(onLine);
     const t = TOOLS[name];
     const loc = this.locate(name);
     return new Promise((resolve, reject) => {
@@ -256,27 +257,6 @@ class Tools {
         resolve(code === 0);
       });
     });
-  }
-
-  // Gemini CLI has no separate sign-in command. Its first screen asks how to sign
-  // in, so it is opened in a small terminal window where the user picks
-  // "Sign in with Google" once. After that the app uses it without any window.
-  loginGemini(onLine) {
-    const loc = this.locate('gemini');
-    if (!loc) return Promise.reject(new Error('Install Gemini first.'));
-    const q = (s) => `"${s.replace(/"/g, '\\"')}"`;
-    const run = loc.cmd.map(q).join(' ');
-    onLine('A window opens. Choose "Sign in with Google", finish in your browser, then close that window.');
-    if (process.platform === 'darwin') {
-      const script = `ELECTRON_RUN_AS_NODE=1 ${run}`.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      spawn('osascript', ['-e', `tell application "Terminal" to do script "${script}"`, '-e', 'tell application "Terminal" to activate']);
-    } else if (process.platform === 'win32') {
-      spawn('cmd.exe', ['/c', 'start', '"Gemini sign in"', 'cmd', '/k', `set ELECTRON_RUN_AS_NODE=1&& ${run}`],
-        { shell: false, windowsVerbatimArguments: true });
-    } else {
-      spawn('x-terminal-emulator', ['-e', `env ELECTRON_RUN_AS_NODE=1 ${run}`], { detached: true });
-    }
-    return Promise.resolve(true);
   }
 
   // Sends one tiny question and reports in plain words whether the answer came back.

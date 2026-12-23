@@ -55,16 +55,17 @@ async function refreshBadge() {
   }
   const ai = r.report.ai;
   const settings = await api.getSettings();
-  const order = settings.backend === 'auto' ? AI_ORDER : [settings.backend];
+  const order = settings.localOnly ? ['ollama'] : settings.backend === 'auto' ? AI_ORDER : [settings.backend];
+  const only = settings.localOnly ? 'Only on this computer: ' : 'Notes AI: ';
   const first = order.find((k) => ai[k] && ai[k].ready);
   if (settings.backend === 'none') {
-    badge.textContent = 'Notes AI: off'; badge.className = 'badge warn';
+    badge.textContent = `${only}off`; badge.className = 'badge warn';
   } else if (first) {
-    badge.textContent = 'Notes AI: ' + AI_CARDS.find((c) => c.key === first).short;
+    badge.textContent = only + AI_CARDS.find((c) => c.key === first).short;
     badge.className = 'badge ok';
     badge.title = ai[first].label + ' ' + ai[first].detail;
   } else {
-    badge.textContent = 'No AI found: basic notes only';
+    badge.textContent = settings.localOnly ? 'Only on this computer: no AI yet' : 'No AI found: basic notes only';
     badge.className = 'badge warn';
     badge.title = Object.values(ai).map((a) => `${a.label}: ${a.detail}`).join('\n');
   }
@@ -77,17 +78,26 @@ async function refreshBadge() {
 
 // ------------------------------------------------------------ AI accounts
 const AI_ORDER = ['claude-code', 'chatgpt', 'gemini', 'ollama', 'anthropic-api'];
+// Three equal ways to get an AI. Each card says what the notes are like, what it costs and where the lecture goes.
+const AI_GROUPS = [
+  { title: 'Sign in with a plan you pay for', keys: ['claude-code', 'chatgpt'],
+    note: 'No extra cost, but each plan has a limit on how much you can use. A long class can use a good part of it.' },
+  { title: 'Use a key', keys: ['gemini', 'anthropic-api'],
+    note: 'A key is a long password from the AI company. It works without a plan. The key is stored encrypted on this computer.' },
+  { title: 'Run it on this computer', keys: ['ollama'],
+    note: 'Free and private. Nothing from your lecture leaves this computer.' },
+];
 const AI_CARDS = [
-  { key: 'claude-code', tool: 'claude', title: 'Claude', short: 'Claude (subscription)',
-    about: 'Uses your Claude Pro or Max plan. Best for deep notes and maths.' },
-  { key: 'chatgpt', tool: 'codex', title: 'ChatGPT', short: 'ChatGPT (subscription)',
-    about: 'Uses your ChatGPT Plus, Pro, Business or Edu plan.' },
-  { key: 'gemini', tool: 'gemini', title: 'Gemini', short: 'Gemini (Google)',
-    about: 'Uses your Google account. Free use each day, more with Google AI Pro.' },
-  { key: 'ollama', tool: 'ollama', title: 'Free local AI', short: 'Free local AI',
-    about: 'Runs on this computer with Ollama. Free and private, but slower and simpler notes.' },
-  { key: 'anthropic-api', tool: null, title: 'Claude API key', short: 'Claude API',
-    about: 'Pay per use with a key from console.anthropic.com. Most people do not need this.' },
+  { key: 'claude-code', tool: 'claude', title: 'Claude', short: 'Claude (plan)',
+    about: 'Claude Pro or Max plan. Best for deep notes and maths. Your lecture text and slides go to Anthropic.' },
+  { key: 'chatgpt', tool: 'codex', title: 'ChatGPT', short: 'ChatGPT (plan)',
+    about: 'ChatGPT Plus, Pro, Business or Edu plan. Strong notes. Your lecture text and slides go to OpenAI.' },
+  { key: 'gemini', tool: 'gemini', title: 'Gemini', short: 'Gemini (key)',
+    about: 'The key is free, with a daily limit. Good notes. With a free key Google may use what you send to improve its products, and people may read it. Do not use it for private classes.' },
+  { key: 'anthropic-api', tool: null, title: 'Claude key', short: 'Claude (key)',
+    about: 'You pay Anthropic for what you use. As a rough guess, US$1 to US$2 for a one hour class with Sonnet and deep notes. Same quality as the plan.' },
+  { key: 'ollama', tool: 'ollama', title: 'Free local AI', short: 'Free local AI', local: true,
+    about: 'Uses Ollama. Slower, with simpler notes and more mistakes in maths and proofs. Works best with 16 GB of memory or a graphics card.' },
 ];
 const aiBusy = new Set();
 // Where each AI keeps its chosen model and effort in Settings.
@@ -185,6 +195,7 @@ async function testConnection(key, quiet = false) {
 // When Settings opens, the chosen AI is checked again if its last check is over 10 minutes old.
 async function autoCheckChosen() {
   const st = await api.getSettings();
+  if (st.localOnly) return;
   const card = AI_CARDS.find((c) => c.key === st.backend && c.tool && c.tool !== 'ollama');
   if (!card) return;
   const tools = await api.aiTools();
@@ -242,25 +253,30 @@ async function renderAiCards() {
     api.aiModels().catch(() => null)]);
   const ai = doc.ok ? doc.report.ai : {};
   const byTool = Object.fromEntries(tools.map((t) => [t.name, t]));
-  const build = (prefix) => AI_CARDS.map((c) => {
+  const locked = Boolean(settings.localOnly);
+  const card = (c, prefix) => {
     const st = ai[c.key] || { ready: false, detail: doc.ok ? 'unknown' : 'notes engine not ready' };
     // Only a copy set up by this app counts. Its sign-in belongs to this app.
     const installed = Boolean(c.tool && byTool[c.tool] && byTool[c.tool].installedByApp) || (!byTool[c.tool] && !/not installed/.test(st.detail));
     let state; let buttons = '';
     if (st.ready) state = '<span class="state ok">Ready</span>';
     else if (c.tool && byTool[c.tool] && !installed) state = '<span class="state">Not installed</span>';
-    else state = `<span class="state">${byTool[c.tool] ? 'Sign in needed' : 'Not set up'}</span>`;
+    else state = `<span class="state">${c.key === 'gemini' ? 'Key needed' : byTool[c.tool] ? 'Sign in needed' : 'Not set up'}</span>`;
     const busy = aiBusy.has(c.key);
     if (byTool[c.tool]) {
-      if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : 'Connect'}</button>`;
-      else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for sign in…' : 'Sign in'}</button>`;
+      if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : c.key === 'gemini' ? 'Get a free key' : 'Connect'}</button>`;
+      else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Opening the page…' : c.key === 'gemini' ? 'Get a free key' : 'Sign in'}</button>`;
       if (busy && c.key !== 'gemini') buttons += `<button class="ghost login-cancel" data-tool="${c.tool}">Cancel</button>`;
-      else buttons += `<button class="link" data-ai="login" data-key="${c.key}">Switch account</button>`;
+      else buttons += `<button class="link" data-ai="login" data-key="${c.key}">${c.key === 'gemini' ? 'Change key' : 'Switch account'}</button>`;
       if (installed && !busy) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${conn[c.key] && conn[c.key].state === 'checking' ? 'disabled' : ''}>Test connection</button>`;
     } else if (c.key === 'ollama' && !st.ready) {
       buttons += `<button class="primary" data-ai="install" data-key="ollama" ${busy ? 'disabled' : ''}>${busy ? 'Downloading…' : 'Set up free AI'}</button>`;
     } else if (c.key === 'anthropic-api') {
       buttons += `<button class="ghost" data-ai="key" data-key="${c.key}">${settings.hasApiKey ? 'Change key' : 'Enter key'}</button>`;
+    }
+    if (locked && !c.local) {
+      return `<div class="ai-card off"><h4>${esc(c.title)} <span class="state">Off</span></h4>
+        <div class="muted small">Not used while only this computer is allowed.</div></div>`;
     }
     const chosen = settings.backend === c.key;
     buttons += chosen ? '<span class="chosen-tag">Chosen</span>'
@@ -277,11 +293,13 @@ async function renderAiCards() {
       ${c.key === 'gemini' && (geminiKeyOpen || (installed && !st.ready)) ? `<div class="gemini-key"><label class="small">Gemini key
         <input type="password" placeholder="Paste the key from Google AI Studio" autocomplete="off"></label>
         <button class="ghost gemini-key-save">Save key</button></div>` : ''}
-      <div class="actions">${buttons}</div>
-      ${c.key === 'gemini' && installed ? '<button class="link small alt-signin" data-ai="gemini-window" data-key="gemini">Or sign in with Google in a small window</button>' : ''}</div>`;
-  }).join('') + `<div class="ai-card ${settings.backend === 'auto' ? 'chosen' : ''}"><h4>Automatic</h4>
-      <div class="muted small">Uses the first ready AI in this order: Claude, ChatGPT, Gemini, free local AI, API key.</div>
-      <div class="actions">${settings.backend === 'auto' ? '<span class="chosen-tag">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div>`;
+      <div class="actions">${buttons}</div></div>`;
+  };
+  const build = (prefix) => AI_GROUPS.map((g) => `<div class="ai-group"><h4>${esc(g.title)}</h4><p class="muted small">${esc(g.note)}</p>
+    <div class="ai-cards">${g.keys.map((k) => card(AI_CARDS.find((c) => c.key === k), prefix)).join('')}</div></div>`).join('')
+    + `<div class="ai-group"><h4>Let the app choose</h4><div class="ai-cards"><div class="ai-card ${settings.backend === 'auto' ? 'chosen' : ''}"><h4>Automatic</h4>
+      <div class="muted small">${locked ? 'Uses the free local AI, the only one allowed now.' : 'Uses the first one that is ready, in this order: Claude, ChatGPT, Gemini, free local AI, Claude key.'}</div>
+      <div class="actions">${settings.backend === 'auto' ? '<span class="chosen-tag">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div></div></div>`;
   $('#ai-cards').innerHTML = build('s');
   $('#welcome-cards').innerHTML = build('w');
   $('#s-backend').value = settings.backend;
@@ -298,10 +316,6 @@ async function aiAction(action, key) {
     return;
   } else if (action === 'test') {
     await testConnection(key);
-  } else if (action === 'gemini-window') {
-    const r = await api.aiGeminiWindow();
-    if (r && r.error) aiLog(r.error);
-    else aiLog('When you have signed in, press Test on the Gemini card.');
   } else if (action === 'login' && key === 'gemini') {
     aiBusy.add(key); renderAiCards();
     try {
@@ -328,14 +342,11 @@ async function aiAction(action, key) {
       aiLog(`Sign in to ${card.title} in the browser window that opens, then come back here.`);
       const r = await api.aiLogin(card.tool);
       if (r && r.error) { aiLog(r.error); toast(r.error, 7000); return; }
-      if (key !== 'gemini') {
-        await api.setSettings({ backend: key });
-        if (r && r.ok) {
-          aiLog(`Signed in. Testing ${card.title}…`);
-          await testConnection(key);
-        }
+      await api.setSettings({ backend: key });
+      if (r && r.ok) {
+        aiLog(`Signed in. Testing ${card.title}…`);
+        await testConnection(key);
       }
-      else { aiLog('When you have signed in, press "Check again".'); await api.setSettings({ backend: key }); }
     } finally {
       aiBusy.delete(key);
     }
@@ -361,6 +372,7 @@ async function showWelcome() {
   }
   renderAiCards();
 }
+$('#welcome-sample').onclick = () => api.openSample();
 $('#welcome-perm-btn').onclick = () => api.openPrivacy();
 $('#welcome-done').onclick = async () => {
   await api.setSettings({ welcomed: true });
@@ -451,8 +463,26 @@ let lastMicLevel = 0;
 function pushState() {
   const rec = state.recorder;
   api.pushState(rec
-    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
+    ? { recording: true, micOn: Boolean(rec.micOn), auto: Boolean(rec.auto), hasMic: Boolean(rec.hasMic), paused: rec.paused, quiet: state.quiet, elapsed: rec.elapsed(), micLevel: lastMicLevel, doubts: state.doubts.length }
     : { recording: false, micOn: false, hasMic: false, elapsed: 0, micLevel: 0 });
+}
+
+// Pause for a break. Everything stays in one recording, and the break is left out.
+function setPaused(on) {
+  const rec = state.recorder;
+  if (!rec) return;
+  rec.setPaused(on);
+  showPaused();
+}
+function showPaused() {
+  const on = Boolean(state.recorder && state.recorder.paused);
+  $('#rec-live').classList.toggle('paused', on);
+  $('#rec-state').textContent = on ? 'Paused' : 'Recording';
+  $('#rec-pause').textContent = on ? 'Resume' : 'Pause';
+  $('#rec-pause').className = on ? 'primary' : 'ghost';
+  $('#rec-paused-help').classList.toggle('hidden', !on);
+  $('#rec-live-help').classList.toggle('hidden', on);
+  pushState();
 }
 
 function recMode() {
@@ -461,6 +491,7 @@ function recMode() {
 function applyRecMode() {
   const playback = recMode() === 'playback';
   $('#mic-options').classList.toggle('hidden', playback);
+  $('#consent-copy').classList.toggle('hidden', playback);
   $('#consent-text').textContent = playback
     ? 'I have the right to use this video for my own study notes.'
     : 'Everyone on this call knows it is being recorded, or I have the right to record it.';
@@ -469,15 +500,31 @@ function applyRecMode() {
 }
 document.querySelectorAll('input[name=recmode]').forEach((r) => r.addEventListener('change', applyRecMode));
 
+// Says so when nothing has been heard for a long time, here and on the floating bar.
+function checkSound(rec, silent) {
+  let text = '';
+  if (silent && !rec.hasMeetingAudio) text = 'The computer sound is not being recorded.';
+  else if (silent) text = `No meeting sound for ${plural(Math.floor(silent / 60), 'minute')}. Check it if the class is still talking.`;
+  if (text === state.quiet) return;
+  state.quiet = text;
+  $('#rec-quiet').textContent = text;
+  $('#rec-quiet').classList.toggle('hidden', !text);
+  pushState();
+}
+
 async function startRecording() {
   // A video playing on this computer needs no mic at all.
   const playback = recMode() === 'playback';
   const micMode = playback ? 'off' : ((document.querySelector('input[name=mic]:checked') || {}).value || 'auto');
   state.micMode = micMode;
   state.recMode = recMode();
+  const watch = new SoundWatch();
+  state.quiet = '';
   const rec = new LectureRecorder({
     onLevel: (m, mic) => {
       lastMicLevel = mic;
+      // With "Always include my mic" the class may be in the room, so the mic counts too.
+      checkSound(rec, watch.update(micMode === 'always' ? Math.max(m, mic) : m, rec.paused, performance.now() / 1000));
       $('#meter-meeting').style.width = `${Math.round(m * 100)}%`;
       $('#meter-mic').style.width = `${Math.round(mic * 100)}%`;
     },
@@ -499,6 +546,8 @@ async function startRecording() {
       ? 'Now press play in your video player. Keep the video visible on screen so slides are caught. Press Stop when it ends.'
       : 'You can minimise this window. Recording keeps going in the background.';
     setMicButton();
+    showPaused();
+    $('#rec-quiet').classList.add('hidden');
     state.timer = setInterval(() => { $('#rec-timer').textContent = fmt(rec.elapsed()); pushState(); }, 400);
     if (!r.hasMeetingAudio) {
       toast('Computer sound could not be recorded on this system. Only the screen and your mic are recorded.', 7000);
@@ -524,7 +573,7 @@ async function stopRecording(makeNotes) {
   const doubts = window.doubts.finish(end);
   await rec.stop();
   pushState();
-  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, doubts, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes });
+  const { dir } = await api.stopRecording({ bookmarks: state.bookmarks, doubts, micUsed: Boolean(rec.micUsed), voiceSpans: state.voiceSpans, micMode: state.micMode, mode: state.recMode, later: !makeNotes, duration: end });
   $('#rec-live').classList.add('hidden');
   $('#rec-setup').classList.remove('hidden');
   if (makeNotes) runNotes([dir], $('#rec-title').value.trim());
@@ -546,6 +595,7 @@ function addBookmark() {
 }
 
 $('#rec-start').onclick = startRecording;
+$('#rec-pause').onclick = () => setPaused(!state.recorder.paused);
 $('#rec-stop').onclick = () => stopRecording(true);
 $('#rec-stop-only').onclick = () => stopRecording(false);
 $('#bookmark').onclick = addBookmark;
@@ -556,6 +606,7 @@ api.onHotkey((k) => {
   if (k === 'mic-on') setMic(true);
   if (k === 'mic-off') setMic(false);
   if (k === 'bookmark') addBookmark();
+  if (k === 'pause') setPaused(!state.recorder.paused);
   if (k === 'question') window.doubts.focus();
   if (k === 'stop') stopRecording(true);
 });
@@ -637,7 +688,7 @@ api.onEngine((ev) => {
 state.queue = [];
 function runNotes(inputs, title) {
   if (!inputs.length) return;
-  queueJob({ kind: 'make', inputs, title: title || '', slides: $('#rec-slides').checked });
+  queueJob({ kind: 'make', inputs, title: title || '', slides: $('#rec-slides').checked, check: $('#rec-check').checked });
 }
 function queueJob(job) {
   state.queue.push(job);
@@ -660,13 +711,17 @@ async function pumpQueue() {
       $('#prog-title').textContent = 'Writing the notes again with your current settings';
       state.lastRun = null;
       r = await api.remake(job.folder);
+    } else if (job.kind === 'course') {
+      $('#prog-title').textContent = 'Making your course guide';
+      state.lastRun = null;
+      r = await api.makeCourse(job.folder);
     } else if (job.kind === 'slides') {
       $('#prog-title').textContent = 'Making your slides';
       state.lastRun = null;
       r = await api.makeSlides(job.folder);
     } else {
       state.lastRun = { inputs: job.inputs, title: job.title };
-      r = await api.makeNotes(job.inputs, job.title, job.slides);
+      r = await api.makeNotes(job.inputs, job.title, job.slides, job.check);
     }
   } catch (e) {
     r = { ok: false, error: e.message || String(e) };
@@ -678,14 +733,15 @@ async function pumpQueue() {
   if ($('#tab-library').classList.contains('active')) loadLibrary();
   pumpQueue();
 }
+function jobName(job) { return { slides: 'Slides', course: 'Course guide' }[job && job.kind] || 'Notes'; }
 function updateJobChip(last) {
   const chip = $('#job-chip');
   if (state.busy) {
     const waiting = state.queue.length ? ` · ${state.queue.length} waiting` : '';
-    chip.textContent = `Making ${state.job && state.job.kind === 'slides' ? 'slides' : 'notes'} ${state.jobPercent || 0}%${waiting}`;
+    chip.textContent = state.checking ? 'Check the slides' : `Making ${jobName(state.job).toLowerCase()} ${state.jobPercent || 0}%${waiting}`;
     chip.className = 'job-chip busy';
   } else if (last) {
-    const what = last.kind === 'slides' ? 'Slides' : 'Notes';
+    const what = jobName(last);
     chip.textContent = last.ok ? `${what} ready` : `${what} stopped`;
     chip.className = `job-chip ${last.ok ? 'ok' : 'bad'}`;
   } else {
@@ -694,11 +750,12 @@ function updateJobChip(last) {
 }
 
 function finishRun(r) {
+  slideCheck.finish(false);
   state.busy = false;
   updateStart();
   if ($('#progress').classList.contains('hidden')) {
     const name = (r.result && r.result.title) || (state.job && state.job.title) || 'your lecture';
-    const what = r.kind === 'slides' ? 'Slides' : 'Notes';
+    const what = jobName(r);
     toast(r.ok ? `${what} ready: ${name}. Find them in My notes.` : `${what} for ${name} stopped: ${r.error}`, 9000);
   }
   renderFiles();
@@ -717,7 +774,7 @@ function finishRun(r) {
   const res = r.result;
   state.lastResult = res;
   $('#prog-bar').style.width = '100%';
-  $('#prog-title').textContent = r.kind === 'slides' ? 'Your slides are ready' : 'Your notes are ready';
+  $('#prog-title').textContent = `Your ${jobName(r).toLowerCase()} ${r.kind === 'course' ? 'is' : 'are'} ready`;
   $('#prog-step').textContent = res.title;
   const parts = [];
   if (res.slides) parts.push(plural(res.slides, 'slide'));
@@ -728,9 +785,25 @@ function finishRun(r) {
   if (r.kind === 'slides') {
     const by = res.deckAi && res.deckAi.length ? `Planned by ${res.deckAi.join(' and ')}.` : 'No AI was used, so these are basic slides.';
     $('#prog-summary').textContent = `${plural(res.deckSlides, 'slide')}. ${by} Each click shows the next step, and the full explanation is in the speaker notes.`;
+  } else if (r.kind === 'course') {
+    const inIt = res.lectures.filter((l) => !l.problem).length;
+    $('#prog-summary').textContent = `${plural(inIt, 'lecture')} together, with ${plural(res.questions, 'question')} in the mixed test. ${
+      res.ai_used.length ? `Written by ${res.ai_used.join(' and ')}.` : 'No AI was used, so it holds the section summaries only.'}`;
   } else {
     $('#prog-summary').textContent = `${parts.join(', ')}. ${who}${res.deck ? ` ${plural(res.deckSlides, 'teaching slide')} made.` : ''}`;
   }
+  const receipt = $('#receipt');
+  receipt.replaceChildren(...(r.kind === 'slides' ? [] : receiptLines(res.receipt)).concat(r.kind === 'course' ? res.lectures.filter((l) => l.problem).map((l) => ({ text: `${l.title} is not in the guide. ${l.problem}`, bad: true })) : []).map((line) => {
+    const li = document.createElement('li');
+    li.textContent = line.text;
+    if (line.bad) li.className = 'bad';
+    return li;
+  }));
+  // A course guide is a short sheet already.
+  for (const kind of ['summary', 'cheatsheet']) $(`#dl-${kind}`).classList.toggle('hidden', r.kind === 'course');
+  $('#dl-phone').classList.toggle('hidden', !res.phonePath);
+  $('#dl-srt').classList.toggle('hidden', !res.srtPath);
+  $('#dl-quiz').classList.toggle('hidden', !res.quiz);
   $('#dl-deck').classList.toggle('hidden', !res.deck);
   $('#open-deck').classList.toggle('hidden', !res.deck);
   $('#open-html').classList.toggle('hidden', !res.html);
@@ -748,11 +821,20 @@ $('#dl-pdf').onclick = () => state.lastResult && api.saveAs(state.lastResult.pdf
 for (const kind of ['summary', 'cheatsheet']) {
   $(`#dl-${kind}`).onclick = (e) => state.lastResult && downloadSheet(state.lastResult.outDir, state.lastResult.title, kind, e.currentTarget);
 }
-$('#open-html').onclick = () => state.lastResult && api.open(state.lastResult.html);
+$('#open-html').onclick = () => state.lastResult && api.openNotes(state.lastResult.outDir);
+$('#dl-phone').onclick = () => state.lastResult && savePhonePack(state.lastResult.phonePath, state.lastResult.title);
+$('#dl-srt').onclick = () => state.lastResult && api.saveAs(state.lastResult.srtPath, `${fileTitle(state.lastResult.title)}.srt`);
+$('#dl-quiz').onclick = () => state.lastResult && openQuizFile({ folder: state.lastResult.outDir, title: state.lastResult.title });
 $('#dl-cards').onclick = () => state.lastResult && api.saveAs(state.lastResult.flashcardsPath, 'flashcards.txt');
 $('#open-folder').onclick = () => state.lastResult && api.show(state.lastResult.pdf || state.lastResult.html || state.lastResult.deck);
 $('#dl-deck').onclick = () => state.lastResult && api.saveAs(state.lastResult.deck, deckName(state.lastResult.title));
 $('#open-deck').onclick = () => state.lastResult && openDeck(state.lastResult.deck);
+
+function fileTitle(title) { return (title || 'notes').replace(/[\\/:*?"<>|]+/g, ''); }
+async function savePhonePack(file, title) {
+  const r = await api.saveAs(file, `${fileTitle(title)} - phone pack.html`);
+  if (r.ok) toast('Saved. Send this file to your phone, for example by email or Google Drive, and open it there in the browser.', 9000);
+}
 
 // ------------------------------------------------------------ summary and cheatsheet
 const SHEET_NAMES = { summary: 'Summary', cheatsheet: 'Cheatsheet' };
@@ -784,15 +866,19 @@ async function downloadSheet(folder, title, kind, button) {
 async function loadLibrary() {
   const box = $('#library');
   const items = await api.library($('#lib-search').value);
+  loadCourses();
+  loadRecordings();
   if (!items.length) {
-    box.innerHTML = '<p class="muted">No notes yet. Record a class or add files to make your first notes.</p>';
+    box.innerHTML = '<p class="muted">No notes yet. Record a class or add files to make your first notes.</p><button class="ghost" id="lib-sample">See sample notes</button>';
+    $('#lib-sample').onclick = () => api.openSample();
     return;
   }
   box.innerHTML = '';
   for (const it of items) {
     const card = document.createElement('div');
     card.className = 'note-card';
-    const meta = [new Date(it.created).toLocaleString(), it.slides ? plural(it.slides, 'slide') : '', it.questions ? plural(it.questions, 'question') : '']
+    const meta = [new Date(it.created).toLocaleString(), it.slides ? plural(it.slides, 'slide') : '', it.questions ? plural(it.questions, 'question') : '',
+      it.receipt && it.receipt.recorded >= 60 ? `covers ${Math.round(it.receipt.covered / 60)} of ${Math.round(it.receipt.recorded / 60)} min` : '']
       .filter(Boolean).join(' · ');
     card.innerHTML = `<div class="info"><h4>${esc(it.title || it.name)}</h4><div class="muted small">${esc(meta)}</div></div><div class="actions"></div>`;
     const actions = card.querySelector('.actions');
@@ -800,18 +886,21 @@ async function loadLibrary() {
     btn('Download PDF', async () => {
       let pdf = it.pdf;
       if (!pdf) pdf = await api.pdfAgain(it.folder);
-      if (!pdf) { toast('The PDF could not be made. Press Open and print the notes from your browser instead.', 7000); return; }
+      if (!pdf) { toast('The PDF could not be made. Press Open, then Open in browser, and print the notes from there.', 7000); return; }
       api.saveAs(pdf, `${(it.title || 'notes').replace(/[\\/:*?"<>|]+/g, '')}.pdf`);
     }, 'primary');
     btn('Summary', (e) => downloadSheet(it.folder, it.title, 'summary', e.currentTarget));
     btn('Cheatsheet', (e) => downloadSheet(it.folder, it.title, 'cheatsheet', e.currentTarget));
-    btn('Open', () => api.open(it.html));
+    btn('Open', () => api.openNotes(it.folder));
+    if (it.phone) btn('Phone pack', () => savePhonePack(it.phone, it.title));
     if (it.deck) {
       btn('Open slides', () => openDeck(it.deck));
       btn('Download slides', () => api.saveAs(it.deck, deckName(it.title)));
     } else btn('Make slides', () => makeSlides(it));
     btn('Ask', () => openAsk(it));
     if (it.flashcards) btn('Flashcards', () => api.saveAs(it.flashcards, 'flashcards.txt'));
+    if (it.quiz) btn('Quiz file', () => openQuizFile(it));
+    if (it.srt) btn('Subtitles', () => api.saveAs(it.srt, `${fileTitle(it.title)}.srt`));
     btn('Markdown', () => api.saveAs(it.markdown, 'notes.md'));
     btn('Remake', () => remake(it.folder), 'link');
     if (it.deck) btn('Make slides again', () => makeSlides(it), 'link');
@@ -819,7 +908,6 @@ async function loadLibrary() {
     btn('Remove', () => removeItem(it.folder, 'these notes'), 'link danger-link');
     box.appendChild(card);
   }
-  loadRecordings();
 }
 
 async function removeItem(folder, what) {
@@ -875,6 +963,19 @@ function remake(folder) {
   queueJob({ kind: 'remake', folder });
 }
 
+// The quiz as a file for Moodle, Canvas or a spreadsheet.
+let quizFor = null;
+function openQuizFile(it) { quizFor = it; $('#quiz-sheet').classList.remove('hidden'); }
+$('#quiz-close').onclick = () => $('#quiz-sheet').classList.add('hidden');
+$$('[data-quiz]').forEach((b) => { b.onclick = async () => {
+  b.disabled = true;
+  const r = await api.quizFile(quizFor.folder, b.dataset.quiz);
+  b.disabled = false;
+  if (!r.ok) { toast(r.error, 7000); return; }
+  const saved = await api.saveAs(r.file, `${fileTitle(quizFor.title)} - ${r.file.split(/[\\/]/).pop()}`);
+  if (saved.ok) $('#quiz-sheet').classList.add('hidden');
+}; });
+
 let askFolder = null;
 function openAsk(it) {
   askFolder = it.folder;
@@ -899,18 +1000,43 @@ let searchTimer;
 $('#lib-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadLibrary, 250); });
 
 // ------------------------------------------------------------ settings
+// Every language the speech model knows, by its short code. The names come from the browser.
+const SPOKEN = ('af am ar as az ba be bg bn bo br bs ca cs cy da de el en es et eu fa fi fo fr gl gu ha haw he hi hr ht hu hy id is it ja jw ka kk km kn '
+  + 'ko la lb ln lo lt lv mg mi mk ml mn mr ms mt my ne nl nn no oc pa pl ps pt ro ru sa sd si sk sl sn so sq sr su sv sw ta te tg th tk tl tr tt uk ur uz vi yi yo yue zh').split(' ');
+function fillSpoken(current) {
+  const names = new Intl.DisplayNames(['en'], { type: 'language' });
+  const name = (c) => { try { return names.of(c === 'jw' ? 'jv' : c); } catch (_) { return c; } };
+  const list = [...new Set([...SPOKEN, current].filter((c) => c && c !== 'hinglish'))].map((c) => [c, name(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+  $('#s-spokenLanguage').innerHTML = [['', 'Find out by itself'], ['hinglish', 'Hindi + English mixed class (trial)'], ...list]
+    .map(([c, n]) => `<option value="${esc(c)}">${esc(n)}</option>`).join('');
+}
 const FIELDS = ['backend', 'depth', 'notesLanguage', 'spokenLanguage', 'whisperModel', 'customInstructions', 'outputDir', 'pythonPath'];
 async function loadSettings() {
   const s = await api.getSettings();
+  fillSpoken(s.spokenLanguage);
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
+  $('#s-localOnly').checked = Boolean(s.localOnly);
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
   $('#s-boardCapture').checked = s.boardCapture !== false;
   $$('.want-slides').forEach((c) => { c.checked = Boolean(s.makeSlides); });
+  $$('.want-check').forEach((c) => { c.checked = Boolean(s.checkSlides); });
   $('#s-geminiKey').placeholder = s.hasGeminiKey ? 'Saved. Type a new key to replace it.' : 'AIza…';
   $('#s-apiKey').placeholder = s.hasApiKey ? 'Saved. Type a new key to replace, or clear and save to remove.' : 'sk-ant-…';
   const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'auto'}"]`);
   if (micRadio) micRadio.checked = true;
 }
+// The lock works at once, without Save, also for notes that are being made now.
+$('#s-localOnly').addEventListener('change', async (e) => {
+  await api.setSettings({ localOnly: e.target.checked });
+  toast(e.target.checked ? 'From now on nothing is sent to an AI on the internet.' : 'AI on the internet can be used again.', 5000);
+  await renderAiCards();
+  refreshBadge();
+});
+// A ready message for the meeting chat. It says where the lecture goes with the settings of this moment.
+$('#consent-copy').onclick = async () => {
+  await navigator.clipboard.writeText(consentMessage(await api.getSettings()));
+  toast('Copied. Paste it in the meeting chat before you start.', 5000);
+};
 $('#s-save').onclick = async () => {
   const patch = {};
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) patch[f] = el.value.trim(); }
@@ -952,10 +1078,12 @@ $('#s-check').onclick = async () => {
   box.textContent = lines.join('\n');
 };
 // The same choice on both screens. It is remembered for next time.
-$$('.want-slides').forEach((c) => c.addEventListener('change', () => {
-  $$('.want-slides').forEach((o) => { o.checked = c.checked; });
-  api.setSettings({ makeSlides: c.checked });
-}));
+for (const [box, setting] of [['.want-slides', 'makeSlides'], ['.want-check', 'checkSlides']]) {
+  $$(box).forEach((c) => c.addEventListener('change', () => {
+    $$(box).forEach((o) => { o.checked = c.checked; });
+    api.setSettings({ [setting]: c.checked });
+  }));
+}
 document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('change', () => api.setSettings({ micMode: r.value })));
 
 // ------------------------------------------------------------ start

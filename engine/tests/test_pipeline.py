@@ -171,7 +171,7 @@ print(json.dumps({{"type": "result", "is_error": False, "result": "## From Claud
 """)
     monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    monkeypatch.setenv("LNC_GEMINI_HOME", str(tmp_path / "nohome"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     s = Settings(ollama_host="http://127.0.0.1:9", claude_model="opus", claude_effort="xhigh")
     chain = llm.resolve_chain(s)
@@ -184,7 +184,7 @@ def test_claude_code_not_signed_in_falls_to_ollama(tmp_path, monkeypatch):
     fake = fake_cli(tmp_path, "import json\nprint(json.dumps({'loggedIn': False}))\n")
     monkeypatch.setenv("CLAUDE_CODE_BIN", str(fake))
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
-    monkeypatch.setenv("LNC_GEMINI_HOME", str(tmp_path / "nohome"))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -274,10 +274,7 @@ head = sys.argv[sys.argv.index('-p') + 1]
 body = sys.stdin.read()
 print('## From Gemini\\n\\n' + str(head.count('@assets/')) + ' pictures, ' + str(len(body)))
 """)
-    home = tmp_path / "home" / ".gemini"
-    home.mkdir(parents=True)
-    (home / "oauth_creds.json").write_text("{}")
-    monkeypatch.setenv("LNC_GEMINI_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
     monkeypatch.setenv("LNC_TOOL_CODEX", json.dumps({"cmd": [str(codex)], "env": {}}))
     monkeypatch.setenv("LNC_TOOL_GEMINI", json.dumps({"cmd": [str(gemini)], "env": {"X": "1"}}))
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))

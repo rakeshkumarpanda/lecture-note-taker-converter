@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sample notes: Binary search</title>
+<link rel="stylesheet" href="../../node_modules/katex/dist/katex.min.css">
+<style>
+:root { --ink:#1d1d1f; --muted:#5f6368; --line:#dadce0; --accent:#1a73e8; --soft:#f3f6fb; }
+* { box-sizing: border-box; }
+html { font-size: 15px; }
+body { font-family: "Segoe UI", -apple-system, "Helvetica Neue", Arial, sans-serif; color: var(--ink);
+       line-height: 1.6; max-width: 860px; margin: 0 auto; padding: 32px 40px 64px; background: #fff; }
+h1 { font-size: 2rem; line-height: 1.25; margin: 0 0 .25rem; }
+h2 { font-size: 1.45rem; margin: 2.2rem 0 .6rem; padding-bottom: .3rem; border-bottom: 2px solid var(--accent);
+     break-after: avoid; }
+h3 { font-size: 1.12rem; margin: 1.5rem 0 .4rem; color: #174ea6; break-after: avoid; }
+h4 { font-size: 1rem; margin: 1.2rem 0 .3rem; }
+p, li { orphans: 3; widows: 3; }
+ul, ol { padding-left: 1.4rem; }
+li { margin: .15rem 0; }
+a { color: var(--accent); text-decoration: none; word-break: break-word; }
+img { max-width: 100%; max-height: 460px; width: auto; height: auto; display: block; margin: .8rem auto; border: 1px solid var(--line);
+      border-radius: 6px; break-inside: avoid; }
+blockquote { margin: .8rem 0; padding: .5rem .9rem; background: var(--soft); border-left: 4px solid var(--accent);
+             border-radius: 4px; color: #333; }
+code { font-family: "Cascadia Code", Consolas, Menlo, monospace; font-size: .88em; background: #f1f3f4;
+       padding: .1em .3em; border-radius: 3px; }
+pre { background: #f6f8fa; border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; overflow-x: auto;
+      white-space: pre-wrap; word-break: break-word; break-inside: avoid; }
+pre code { background: none; padding: 0; font-size: .85rem; }
+pre.mermaid { background: #fff; border: 1px solid var(--line); text-align: center; white-space: pre; }
+table { border-collapse: collapse; width: 100%; margin: .8rem 0; font-size: .93rem; break-inside: auto; }
+th, td { border: 1px solid var(--line); padding: .4rem .6rem; text-align: left; vertical-align: top; }
+th { background: var(--soft); }
+tr { break-inside: avoid; }
+details { border: 1px solid var(--line); border-radius: 6px; padding: .4rem .8rem; margin: .6rem 0; background: #fcfcfd; }
+summary { cursor: pointer; font-weight: 600; color: #174ea6; }
+.math.block { overflow-x: auto; margin: .8rem 0; text-align: center; }
+.meta { color: var(--muted); margin-bottom: 1.4rem; }
+nav.toc { background: var(--soft); border-radius: 8px; padding: .8rem 1.2rem; margin: 1rem 0 1.6rem; }
+nav.toc h2 { border: 0; margin: 0 0 .4rem; font-size: 1.1rem; }
+nav.toc ol { margin: 0; padding-left: 1.2rem; columns: 2; column-gap: 2rem; }
+.recap { background: #eef7f0; border-left: 4px solid #188038; border-radius: 4px; padding: .6rem 1rem; margin: 1.4rem 0; }
+.recap h3 { margin: 0 0 .3rem; color: #137333; }
+.recap ul { margin: 0; }
+.math-error { color: #b3261e; font-family: monospace; }
+@media print {
+  body { padding: 0; max-width: none; }
+  a { color: var(--ink); }
+  body[data-sheet] .math.block { overflow: visible; }
+  details > summary { list-style: none; }
+}
+</style>
+</head>
+<body>
+<h1>Binary search</h1>
+<p class="meta"><em>Sample notes from an example lecture, to show what the app makes</em></p><nav class="toc"><h2>Contents</h2><ol><li><a href="#overview">Overview</a></li><li><a href="#concept-map">Concept map</a></li><li><a href="#moments-you-marked">Moments you marked</a></li><li><a href="#your-questions">Your questions</a></li><li><a href="#how-binary-search-works">How binary search works</a></li><li><a href="#how-fast-it-is">How fast it is</a></li><li><a href="#formula-sheet">Formula sheet</a></li><li><a href="#glossary">Glossary</a></li><li><a href="#self-test-quiz">Self-test quiz</a></li></ol></nav>
+<h2 id="overview">Overview</h2>
+<ul>
+<li>Binary search finds an item in a <strong>sorted</strong> list by cutting the list in half again and again.</li>
+<li>It is very fast. A list of one million items needs at most 20 checks.</li>
+<li>It works only when the list is in order. If it is not, sort it first or use a simple search.</li>
+<li>The same idea helps with other problems, such as finding the first bad version of a program.</li>
+</ul>
+<h2 id="concept-map">Concept map</h2>
+<pre class="mermaid">flowchart LR
+  A[&quot;Sorted list&quot;] --&gt; B[&quot;Check the middle&quot;]
+  B --&gt; C[&quot;Drop half&quot;]
+  C --&gt; D[&quot;At most log2(n) + 1 checks&quot;]
+  C --&gt; E[&quot;Common mistakes&quot;]
+</pre>
+<h2 id="moments-you-marked">Moments you marked</h2>
+<ul>
+<li>12:40: Exam hint: why the list must be sorted</li>
+</ul>
+<h2 id="your-questions">Your questions</h2>
+<p>You typed these during the lecture. Press a question number to jump to its answer.</p>
+<ul>
+<li><a href="#my-question-1">Question 1</a> at 09:15: What if the item is not in the list? <em>(covered in the lecture, under How binary search works)</em></li>
+</ul>
+<h2 id="how-binary-search-works">How binary search works</h2>
+<p><img src="assets/slide_001.png" alt="Slide 1" /></p>
+<h3 id="key-ideas">Key ideas</h3>
+<ul>
+<li>Keep two markers, <strong>low</strong> and <strong>high</strong>. The item, if it exists, is always between them.</li>
+<li>Look at the middle item. If it is the one you want, stop.</li>
+<li>If the middle item is too small, the answer is to the right. Move <strong>low</strong> past the middle.</li>
+<li>If the middle item is too big, the answer is to the left. Move <strong>high</strong> before the middle.</li>
+</ul>
+<h3 id="how-and-why-it-works">How and why it works</h3>
+<p>Think of finding a name in a printed phone book. You open it in the middle. If the name you want comes later, you ignore the whole first half. You do not need to look at any page in it, because the book is in order.</p>
+<h3 id="diagrams-and-decision-trees">Diagrams and decision trees</h3>
+<pre class="mermaid">flowchart TD
+  A[&quot;low = 0, high = n - 1&quot;] --&gt; B{&quot;low &lt;= high?&quot;}
+  B --&gt;|no| F[&quot;Not in the list&quot;]
+  B --&gt;|yes| C[&quot;mid = (low + high) // 2&quot;]
+  C --&gt; D{&quot;Compare list[mid] with target&quot;}
+  D --&gt;|equal| E[&quot;Found at mid&quot;]
+  D --&gt;|smaller| G[&quot;low = mid + 1&quot;]
+  D --&gt;|bigger| H[&quot;high = mid - 1&quot;]
+  G --&gt; B
+  H --&gt; B
+</pre>
+<h3 id="code">Code</h3>
+<pre><code class="language-python">def binary_search(items, target):
+    low, high = 0, len(items) - 1
+    while low &lt;= high:                # there is still something to check
+        mid = (low + high) // 2
+        if items[mid] == target:
+            return mid                # found it
+        if items[mid] &lt; target:
+            low = mid + 1             # drop the left half
+        else:
+            high = mid - 1            # drop the right half
+    return -1                         # not in the list
+</code></pre>
+<h3 id="questions-from-the-lecture">Questions from the lecture</h3>
+<p><strong>Student asked:</strong> Why do we write <code>mid + 1</code> and not just <code>mid</code>?</p>
+<p><strong>Teacher said:</strong> We have already checked the middle item, so we can leave it out.</p>
+<p><strong>Fuller answer:</strong> It also keeps the search from getting stuck. Say <code>low = 3</code> and <code>high = 4</code>. Then <code>mid = 3</code>. If we set <code>low = mid</code>, then <code>low</code> stays at 3 and the loop never ends. With <code>mid + 1</code>, the range always gets smaller, so the search must stop.</p>
+<h3 id="worked-problems">Worked problems</h3>
+<p>Find 23 in the list <code>[4, 9, 15, 23, 42, 58, 71]</code>.</p>
+<ol>
+<li>There are 7 items, so <code>low = 0</code> and <code>high = 6</code>.</li>
+<li>The middle is <span class="math inline">(0 + 6) / 2 = 3</span>. The item at position 3 is 23.</li>
+<li>This is the item we want, so the answer is position 3. It took 1 check.</li>
+</ol>
+<p>Now find 58 in the same list.</p>
+<ol>
+<li>Start with <code>low = 0</code>, <code>high = 6</code>. The middle is 3, and the item there is 23.</li>
+<li>23 is smaller than 58, so drop the left side. Now <code>low = 4</code>.</li>
+<li>The middle is <span class="math inline">(4 + 6) / 2 = 5</span>. The item at position 5 is 58. Found in 2 checks.</li>
+</ol>
+<h3 id="practice-problems">Practice problems</h3>
+<ol>
+<li>How many checks does it take to find 71 in the list above?</li>
+</ol>
+<details><summary>Show solution</summary>
+<ol>
+<li>First check: position 3, which holds 23. It is too small, so <code>low = 4</code>.</li>
+<li>Second check: position 5, which holds 58. It is too small, so <code>low = 6</code>.</li>
+<li>Third check: position 6, which holds 71. Found.</li>
+</ol>
+<p>The answer is <strong>3 checks</strong>.</p>
+</details>
+<h3 id="your-questions-answered">Your questions answered</h3>
+<p><a id="my-question-1"></a></p>
+<p><strong>You asked at 09:15:</strong> What if the item is not in the list?</p>
+<blockquote>
+<p><strong>Covered in the lecture.</strong></p>
+</blockquote>
+<p>The search ends by itself and returns -1. Each step makes the range smaller. When <code>low</code> becomes bigger than <code>high</code>, the range is empty, so there is nothing left to check. For example, a search for 10 in the list above checks 23, then 9, then 15. After that <code>low</code> is 2 and <code>high</code> is 1, so it stops.</p>
+<div class="recap"><h3 id="section-summary">Section summary</h3>
+<ul>
+<li>The list must be sorted.</li>
+<li>Check the middle, then drop the half that cannot hold the item.</li>
+<li>Use <code>mid + 1</code> and <code>mid - 1</code>, or the loop may never end.</li>
+<li>When <code>low &gt; high</code>, the item is not in the list.</li>
+</ul>
+</div>
+<h2 id="how-fast-it-is">How fast it is</h2>
+<h3 id="key-ideas-2">Key ideas</h3>
+<ul>
+<li>Each check cuts the number of items left to at most half.</li>
+<li>The number of checks grows very slowly, even when the list grows a lot.</li>
+</ul>
+<h3 id="formulas-and-proofs">Formulas and proofs</h3>
+<p>For a list of <span class="math inline">n</span> items, the most checks needed is</p>
+<div class="math block">
+\lfloor \log_2 n \rfloor + 1
+</div>
+<p>Here <span class="math inline">n</span> is the number of items, <span class="math inline">\log_2 n</span> says how many times you can halve <span class="math inline">n</span> before you reach 1, and <span class="math inline">\lfloor\ \rfloor</span> means &quot;round down&quot;.</p>
+<p><strong>Why this is true</strong></p>
+<ol>
+<li>At the start there are <span class="math inline">n</span> items left.</li>
+<li>After one check at most <span class="math inline">n/2</span> are left. After <span class="math inline">k</span> checks at most <span class="math inline">n/2^k</span> are left.</li>
+<li>The search goes on only while at least 1 item is left, so <span class="math inline">n/2^k \ge 1</span>.</li>
+<li>This means <span class="math inline">2^k \le n</span>, so <span class="math inline">k \le \log_2 n</span>.</li>
+<li>So at most <span class="math inline">\lfloor \log_2 n \rfloor</span> checks can still leave something. One more check always ends the search.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Items in the list</th>
+<th>Simple search, most checks</th>
+<th>Binary search, most checks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>10</td>
+<td>10</td>
+<td>4</td>
+</tr>
+<tr>
+<td>1,000</td>
+<td>1,000</td>
+<td>10</td>
+</tr>
+<tr>
+<td>1,000,000</td>
+<td>1,000,000</td>
+<td>20</td>
+</tr>
+</tbody>
+</table>
+<div class="recap"><h3 id="section-summary-2">Section summary</h3>
+<ul>
+<li>Binary search needs at most <span class="math inline">\lfloor \log_2 n \rfloor + 1</span> checks.</li>
+<li>Twice as many items means only one more check.</li>
+<li>The mistake to avoid: using it on a list that is not sorted.</li>
+</ul>
+</div>
+<h2 id="formula-sheet">Formula sheet</h2>
+<div class="math block">
+\text{mid} = \left\lfloor \frac{\text{low} + \text{high}}{2} \right\rfloor
+</div>
+<p>The middle position between the two markers.</p>
+<div class="math block">
+\text{most checks} = \lfloor \log_2 n \rfloor + 1
+</div>
+<p>The longest a search can take in a list of <span class="math inline">n</span> items.</p>
+<h2 id="glossary">Glossary</h2>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Sorted</td>
+<td>In order, for example from small to big</td>
+</tr>
+<tr>
+<td>Index</td>
+<td>The position of an item in a list. The first position is 0</td>
+</tr>
+<tr>
+<td>Logarithm</td>
+<td><span class="math inline">\log_2 n</span> is how many times you can halve <span class="math inline">n</span> before you reach 1</td>
+</tr>
+</tbody>
+</table>
+<h2 id="self-test-quiz">Self-test quiz</h2>
+<p><strong>Question 1.</strong> A sorted list has 500 items. What is the most checks a binary search needs?</p>
+<ul>
+<li>A) 9</li>
+<li>B) 50</li>
+<li>C) 250</li>
+<li>D) 500</li>
+</ul>
+<details><summary>Show answer</summary>
+<p><strong>A) 9</strong></p>
+<p><span class="math inline">\log_2 500</span> is a little less than 9. Rounded down it is 8, and <span class="math inline">8 + 1 = 9</span>.</p>
+</details>
+<p><strong>Question 2.</strong> The middle item is bigger than the one you want. What do you do?</p>
+<ul>
+<li>A) Set <code>low = mid + 1</code></li>
+<li>B) Start again</li>
+<li>C) Set <code>high = mid - 1</code></li>
+<li>D) Stop, because it is not in the list</li>
+</ul>
+<details><summary>Show answer</summary>
+<p><strong>C) Set <code>high = mid - 1</code></strong></p>
+<p>The item can only be on the left side, so everything from the middle to the right is dropped.</p>
+</details>
+
+<script src="../../node_modules/katex/dist/katex.min.js"></script>
+<script src="../../node_modules/mermaid/dist/mermaid.min.js"></script>
+<script>
+(function () {
+  function markReady() { window.__notesReady = true; document.body.setAttribute('data-ready', '1'); }
+  // Make formulas that are wider than their column smaller. The maths fonts must be
+  // loaded first, because they change the width.
+  function fitFormulas() {
+    document.querySelectorAll('.math').forEach(function (el) {
+      var block = el.classList.contains('block');
+      var room = (block ? el : el.parentElement).clientWidth;
+      var wide = block ? el.scrollWidth : 0;
+      el.querySelectorAll('.katex-html .base').forEach(function (b) { wide = Math.max(wide, b.offsetWidth); });
+      if (room && wide > room) el.style.fontSize = Math.floor(97 * room / wide) + '%';
+    });
+  }
+  function done() {
+    if (!sheet || !document.fonts) { markReady(); return; }
+    document.body.offsetWidth;  // lay the page out, so the fonts it needs start loading
+    document.fonts.ready.then(fitFormulas).then(markReady, markReady);
+  }
+  // Open every solution so the PDF shows them. The HTML view can close them again.
+  if (location.search.indexOf('print=1') >= 0) {
+    document.querySelectorAll('details').forEach(function (d) { d.open = true; });
+  }
+  // Sheets are measured at the width of the printed page, so wide formulas can be made to fit.
+  var sheet = document.body.hasAttribute('data-sheet');
+  if (sheet && location.search.indexOf('print=1') >= 0) {
+    document.body.style.width = '670px';
+    document.body.style.padding = '0';
+  }
+  try {
+    if (window.katex) {
+      document.querySelectorAll('.math').forEach(function (el) {
+        var tex = el.textContent;
+        try {
+          katex.render(tex, el, { displayMode: el.classList.contains('block'), throwOnError: false, strict: false });
+        } catch (e) { el.classList.add('math-error'); el.textContent = tex; }
+      });
+    }
+  } catch (e) {}
+  if (window.mermaid) {
+    try {
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral',
+                           flowchart: { htmlLabels: false, useMaxWidth: true } });
+      var nodes = document.querySelectorAll('pre.mermaid');
+      var jobs = [];
+      nodes.forEach(function (n, i) {
+        jobs.push(mermaid.render('mmd' + i, n.textContent).then(function (r) {
+          n.innerHTML = r.svg;
+        }).catch(function () {
+          n.outerHTML = '<pre><code>' + n.innerHTML + '</code></pre>';
+        }));
+      });
+      Promise.all(jobs).then(done, done);
+    } catch (e) { done(); }
+  } else { done(); }
+  setTimeout(markReady, 20000);
+})();
+</script>
+</body>
+</html>
