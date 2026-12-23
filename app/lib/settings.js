@@ -26,6 +26,7 @@ const DEFAULTS = {
   includeTranscript: true,
   boardCapture: true,           // also save full boards (handwriting, drawn diagrams)
   makeSlides: false,            // also make teaching slides with every new set of notes
+  checkSlides: false,           // show the slide pictures before the AI writes
   customInstructions: '',
   apiKeyEnc: '',
   geminiKeyEnc: '',

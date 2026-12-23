@@ -21,9 +21,11 @@ from .segment import make_sections
 def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Progress,
         vendor_dir: str | Path | None = None, backend_override: llm.Backend | None = None,
         keep_work: bool = False, doubts: list[Doubt] | None = None, material: Material | None = None,
-        title: str = "") -> dict:
+        title: str = "", check_slides: bool = False) -> dict:
     """Makes the notes. With `material` nothing is read or listened to again.
-    `title` is used when the inputs have none, in place of a new one from the AI."""
+    `title` is used when the inputs have none, in place of a new one from the AI.
+    With `check_slides` it stops once the inputs are read, when slides were seen in a video,
+    so the user can take out bad ones. "rebuild" then writes the notes."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
 
@@ -37,6 +39,11 @@ def run(inputs: list[str], out_dir: str | Path, settings: Settings, progress: Pr
     material.doubts.extend(doubts or [])
     doubts_mod.save(material.doubts, out)
     keep.save_material(material, out)
+    seen = sum(1 for s in material.slides if s.image and s.time is not None)
+    if check_slides and seen:
+        waiting = {"check_slides": seen}
+        progress.done("The slides are ready to check", **waiting, out_dir=str(out))
+        return waiting
 
     progress.step("Finding questions and answers", 48)
     qa = find_qa(material.segments)

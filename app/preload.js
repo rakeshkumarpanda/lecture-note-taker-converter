@@ -16,7 +16,9 @@ contextBridge.exposeInMainWorld('api', {
   saveDoubts: (list) => ipcRenderer.invoke('rec:doubts', list),
   abortRecording: () => ipcRenderer.invoke('rec:abort'),
 
-  makeNotes: (inputs, title, slides) => ipcRenderer.invoke('notes:make', { inputs, title, slides }),
+  makeNotes: (inputs, title, slides, check) => ipcRenderer.invoke('notes:make', { inputs, title, slides, check }),
+  onSlidesCheck: (fn) => ipcRenderer.on('slides:check', (_e, ev) => fn(ev)),
+  slidesChecked: (id, without) => ipcRenderer.send('slides:checked', id, without),
   makeSlides: (folder) => ipcRenderer.invoke('notes:slides', folder),
   cancelNotes: () => ipcRenderer.invoke('notes:cancel'),
   openNotes: (folder) => ipcRenderer.invoke('notes:open', folder),

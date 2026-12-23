@@ -676,7 +676,7 @@ api.onEngine((ev) => {
 state.queue = [];
 function runNotes(inputs, title) {
   if (!inputs.length) return;
-  queueJob({ kind: 'make', inputs, title: title || '', slides: $('#rec-slides').checked });
+  queueJob({ kind: 'make', inputs, title: title || '', slides: $('#rec-slides').checked, check: $('#rec-check').checked });
 }
 function queueJob(job) {
   state.queue.push(job);
@@ -705,7 +705,7 @@ async function pumpQueue() {
       r = await api.makeSlides(job.folder);
     } else {
       state.lastRun = { inputs: job.inputs, title: job.title };
-      r = await api.makeNotes(job.inputs, job.title, job.slides);
+      r = await api.makeNotes(job.inputs, job.title, job.slides, job.check);
     }
   } catch (e) {
     r = { ok: false, error: e.message || String(e) };
@@ -721,7 +721,7 @@ function updateJobChip(last) {
   const chip = $('#job-chip');
   if (state.busy) {
     const waiting = state.queue.length ? ` · ${state.queue.length} waiting` : '';
-    chip.textContent = `Making ${state.job && state.job.kind === 'slides' ? 'slides' : 'notes'} ${state.jobPercent || 0}%${waiting}`;
+    chip.textContent = state.checking ? 'Check the slides' : `Making ${state.job && state.job.kind === 'slides' ? 'slides' : 'notes'} ${state.jobPercent || 0}%${waiting}`;
     chip.className = 'job-chip busy';
   } else if (last) {
     const what = last.kind === 'slides' ? 'Slides' : 'Notes';
@@ -733,6 +733,7 @@ function updateJobChip(last) {
 }
 
 function finishRun(r) {
+  slideCheck.finish(false);
   state.busy = false;
   updateStart();
   if ($('#progress').classList.contains('hidden')) {
@@ -966,6 +967,7 @@ async function loadSettings() {
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
   $('#s-boardCapture').checked = s.boardCapture !== false;
   $$('.want-slides').forEach((c) => { c.checked = Boolean(s.makeSlides); });
+  $$('.want-check').forEach((c) => { c.checked = Boolean(s.checkSlides); });
   $('#s-geminiKey').placeholder = s.hasGeminiKey ? 'Saved. Type a new key to replace it.' : 'AIza…';
   $('#s-apiKey').placeholder = s.hasApiKey ? 'Saved. Type a new key to replace, or clear and save to remove.' : 'sk-ant-…';
   const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'auto'}"]`);
@@ -1012,10 +1014,12 @@ $('#s-check').onclick = async () => {
   box.textContent = lines.join('\n');
 };
 // The same choice on both screens. It is remembered for next time.
-$$('.want-slides').forEach((c) => c.addEventListener('change', () => {
-  $$('.want-slides').forEach((o) => { o.checked = c.checked; });
-  api.setSettings({ makeSlides: c.checked });
-}));
+for (const [box, setting] of [['.want-slides', 'makeSlides'], ['.want-check', 'checkSlides']]) {
+  $$(box).forEach((c) => c.addEventListener('change', () => {
+    $$(box).forEach((o) => { o.checked = c.checked; });
+    api.setSettings({ [setting]: c.checked });
+  }));
+}
 document.querySelectorAll('input[name=mic]').forEach((r) => r.addEventListener('change', () => api.setSettings({ micMode: r.value })));
 
 // ------------------------------------------------------------ start

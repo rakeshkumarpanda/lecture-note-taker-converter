@@ -213,6 +213,14 @@ class Store {
     return null;
   }
 
+  // Slide pictures seen in a video, for the check before the notes are written.
+  seenSlides(folder) {
+    try {
+      const m = JSON.parse(fs.readFileSync(path.join(folder, 'material.json'), 'utf8'));
+      return m.slides.filter((s) => s.image && Number.isFinite(s.time)).map((s) => ({ image: s.image, time: s.time }));
+    } catch (_) { return []; }
+  }
+
   markNotesMade(folder, notesDir) {
     const f = path.join(String(folder || ''), 'session.json');
     if (!notesDir || !fs.existsSync(f)) return;

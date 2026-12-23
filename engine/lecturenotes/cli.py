@@ -31,7 +31,8 @@ def cmd_process(args) -> int:
     s = _settings(args)
     prog = Progress(json_mode=args.json)
     try:
-        run(args.inputs, args.out, s, prog, vendor_dir=args.vendor, keep_work=args.keep_work, title=args.title or "")
+        run(args.inputs, args.out, s, prog, vendor_dir=args.vendor, keep_work=args.keep_work, title=args.title or "",
+            check_slides=args.check_slides)
     except SystemExit as exc:
         prog.error(str(exc))
         return 2
@@ -59,6 +60,7 @@ def cmd_rebuild(args) -> int:
     material = keep.load_material(out)
     if material:
         material.doubts = doubts.load(out)
+        keep.drop_slides(material, out, args.without_slide)
         try:
             run([], out, s, prog, vendor_dir=args.vendor, material=material, title=old_title)
         except Exception as exc:
@@ -200,11 +202,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("-o", "--out", required=True)
     p.add_argument("--keep-work", action="store_true")
     p.add_argument("--title", help="name of the lecture; empty = from the inputs, or chosen by the AI")
+    p.add_argument("--check-slides", action="store_true",
+                   help="stop when the slides of a video are found, so bad ones can be left out with rebuild")
     common(p)
     p.set_defaults(func=cmd_process)
 
     p = sub.add_parser("rebuild", help="write the notes again from a finished notes folder")
     p.add_argument("folder")
+    p.add_argument("--without-slide", action="append", default=[], metavar="IMAGE",
+                   help="leave out this slide and delete its picture, for example assets/slide_003.jpg")
     common(p)
     p.set_defaults(func=cmd_rebuild)
 

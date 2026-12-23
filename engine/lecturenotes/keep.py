@@ -61,6 +61,15 @@ def load_material(folder: Path) -> Material | None:
     return m
 
 
+def drop_slides(m: Material, folder: Path, images: list[str]) -> None:
+    """Take out slides the user does not want. Only pictures that belong to a slide are deleted."""
+    unwanted = {i.replace("\\", "/") for i in images}
+    for s in m.slides:
+        if s.image in unwanted:
+            (Path(folder) / s.image).unlink(missing_ok=True)
+    m.slides = [s for s in m.slides if s.image not in unwanted]
+
+
 class AnswerStore:
     """Finished AI answers, found again by the exact question."""
 

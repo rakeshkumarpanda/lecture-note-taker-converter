@@ -65,6 +65,29 @@ def recording(tmp_path, title="Trees, week 2"):
 
 
 @needs_ffmpeg
+def test_bad_slides_are_taken_out_before_the_ai_writes(tmp_path, fake_whisper, capsys):
+    out = tmp_path / "out"
+    base = [str(recording(tmp_path)), "-o", str(out), "--backend", "mock", "--json"]
+    assert main(["process", *base, "--check-slides"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["check_slides"] == 3
+    assert not (out / "notes.md").exists()
+    images = [s.image for s in keep.load_material(out).slides]
+    (out / "keep.txt").write_text("mine")
+    assert main(["rebuild", str(out), "--backend", "mock", "--json", f"--without-slide={images[1]}",
+                 "--without-slide=keep.txt"]) == 0
+    notes = (out / "notes.md").read_text(encoding="utf-8")
+    assert images[1] not in notes and images[2] in notes and "Trees, week 2" in notes
+    assert not (out / images[1]).exists() and (out / "keep.txt").exists()
+    assert json.loads((out / "meta.json").read_text())["slides"] == 2
+
+
+def test_nothing_waits_for_a_check_without_a_video(tmp_path):
+    out = tmp_path / "out"
+    assert main(["process", str(lecture(tmp_path)), "-o", str(out), "--backend", "mock", "--json", "--check-slides"]) == 0
+    assert (out / "notes.md").exists()
+
+
+@needs_ffmpeg
 def test_remake_keeps_slide_times_marks_and_title(tmp_path, fake_whisper):
     out = tmp_path / "out"
     meta = run([str(recording(tmp_path))], out, Settings(), Silent(), backend_override=llm.MockBackend())

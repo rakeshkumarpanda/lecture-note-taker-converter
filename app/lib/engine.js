@@ -176,15 +176,17 @@ class Engine {
     });
   }
 
-  run(inputs, outDir, onEvent, title = '') {
+  run(inputs, outDir, onEvent, title = '', checkSlides = false) {
     const args = ['process', ...inputs, '-o', outDir, '--json'];
     if (title) args.push(`--title=${title}`);
+    if (checkSlides) args.push('--check-slides');
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._stream(args, onEvent);
   }
 
-  rebuild(folder, onEvent) {
-    const args = ['rebuild', folder, '--json'];
+  // `without` lists slide pictures to leave out, as written in material.json.
+  rebuild(folder, onEvent, without = []) {
+    const args = ['rebuild', folder, '--json', ...without.map((s) => `--without-slide=${s}`)];
     if (this.vendorDir) args.push('--vendor', this.vendorDir);
     return this._stream(args, onEvent);
   }

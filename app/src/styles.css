@@ -168,3 +168,12 @@ pre.doctor { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 14rem; 
 .doubt-list li { display: flex; gap: .6rem; align-items: center; }
 .doubt-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: .85rem; min-width: 3rem; }
 .doubt-list textarea { flex: 1; resize: none; field-sizing: content; max-height: 6rem; padding: .35rem .5rem; }
+
+/* Check the slides before the notes are written */
+.slide-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: .7rem; max-height: 46vh; overflow-y: auto; padding: 3px; }
+.slide-pick { display: grid; grid-template-columns: auto 1fr; gap: .35rem .4rem; align-items: center; border: 2px solid var(--accent); border-radius: 8px; padding: .4rem; font-size: .85rem; cursor: pointer; }
+.slide-pick img { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #eef0f3; border-radius: 4px; }
+.slide-pick:has(input:not(:checked)) { border-color: var(--line); }
+.slide-pick:has(input:not(:checked)) img { opacity: .3; }
+.slide-pick:focus-within { outline: 3px solid var(--accent); outline-offset: 1px; }
+#slide-check .row { align-items: center; margin-top: .8rem; }

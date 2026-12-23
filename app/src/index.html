@@ -53,6 +53,8 @@
           <span id="consent-text">Everyone on this call knows it is being recorded, or I have the right to record it.</span></label>
         <label class="check"><input id="rec-slides" type="checkbox" class="want-slides">
           <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
+        <label class="check"><input id="rec-check" type="checkbox" class="want-check">
+          <span>Let me check the slide pictures before the AI writes. The app goes on by itself after 10 minutes.</span></label>
         <button id="rec-start" class="primary big" disabled>Start recording</button>
         <p id="rec-hint" class="muted small"></p>
       </div>
@@ -117,6 +119,8 @@
       <label class="field">Name (optional)<input id="files-title" type="text"></label>
       <label class="check"><input id="files-slides" type="checkbox" class="want-slides">
           <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
+      <label class="check"><input id="files-check" type="checkbox" class="want-check">
+          <span>Let me check the slide pictures of a video before the AI writes. The app goes on by itself after 10 minutes.</span></label>
       <button id="files-go" class="primary big" disabled>Make notes</button>
     </section>
 
@@ -209,6 +213,11 @@
       <div class="bar"><div id="prog-bar"></div></div>
       <p id="prog-step" class="step"></p>
       <ul id="prog-log" class="log"></ul>
+      <div id="slide-check" class="hidden">
+        <p class="muted">Untick the pictures that should not be in the notes. The notes go on by themselves after 10 minutes without a change.</p>
+        <div id="slide-pick" class="slide-picks"></div>
+        <div class="row"><button id="slide-go" class="primary">Write the notes</button><span id="slide-count" class="muted small" role="status"></span></div>
+      </div>
       <div id="prog-done" class="hidden">
         <p id="prog-summary"></p>
         <ul id="receipt" class="receipt"></ul>
@@ -290,6 +299,7 @@
   <script src="soundwatch.js"></script>
   <script src="receipt.js"></script>
   <script src="renderer.js"></script>
+  <script src="slidecheck.js"></script>
   <script src="doubts.js"></script>
   <script src="tour.js"></script>
 </body>

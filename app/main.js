@@ -186,7 +186,29 @@ function outputs(done, dir) {
     srtPath: at((done.subtitles || []).find((f) => f.endsWith('.srt'))) };
 }
 
-async function makeNotes(inputs, title, slides = false) {
+// Shows the slide pictures and waits for the answer. The window itself goes on
+// after some minutes, so the notes do not wait for ever.
+let slideCheck = null; // { id, done, cancel }
+async function checkSlides(outDir) {
+  const found = store.seenSlides(outDir);
+  if (!found.length || !win || win.isDestroyed()) return [];
+  const slides = found.map((s) => ({ ...s, thumb: thumb(path.join(outDir, s.image)) }));
+  const id = `${Date.now()}`;
+  notify('Check the slides', 'The notes go on by themselves in 10 minutes.');
+  try {
+    return await new Promise((resolve, reject) => {
+      slideCheck = { id, done: (without) => resolve(found.map((s) => s.image).filter((i) => without.includes(i))), cancel: () => reject(new Error('Cancelled')) };
+      send('slides:check', { id, slides });
+    });
+  } finally { slideCheck = null; }
+}
+function thumb(file) {
+  const img = nativeImage.createFromPath(file);
+  return img.isEmpty() ? '' : `data:image/jpeg;base64,${img.resize({ width: 420 }).toJPEG(80).toString('base64')}`;
+}
+ipcMain.on('slides:checked', (_e, id, without) => { if (slideCheck && slideCheck.id === id) slideCheck.done(without || []); });
+
+async function makeNotes(inputs, title, slides = false, check = false) {
   // With slides, the notes fill the first part of the progress bar and the slides the rest.
   const share = slides ? 0.7 : 1;
   const scaled = (from, part) => (ev) => send('engine:event',
@@ -210,8 +232,8 @@ async function makeNotes(inputs, title, slides = false) {
   let firstError = null;
   try {
     // A recording has its name saved with it.
-    done = started ? await engine.rebuild(outDir, onEvent)
-      : await engine.run(inputs, outDir, onEvent, inputs.some((i) => store.isRecording(i)) ? '' : title);
+    done = started ? { check_slides: check }
+      : await engine.run(inputs, outDir, onEvent, inputs.some((i) => store.isRecording(i)) ? '' : title, check);
   } catch (e) {
     if (!needs.length || /Cancelled/.test(e.message)) throw e;
     firstError = e;
@@ -233,11 +255,13 @@ async function makeNotes(inputs, title, slides = false) {
     }
     if (replaced.some((x, i) => x !== inputs[i])) {
       send('engine:event', { type: 'step', message: 'Making the notes from the played video', percent: 5 });
-      done = await engine.run(replaced, outDir, toWindow, title);
+      done = await engine.run(replaced, outDir, toWindow, title, check);
     } else if (firstError) {
       throw firstError;
     }
   }
+  // The inputs are read and kept. What is left is writing the notes.
+  if ('check_slides' in done) done = await engine.rebuild(outDir, toWindow, done.check_slides ? await checkSlides(outDir) : []);
   toWindow({ type: 'step', message: 'Making the PDF', percent: 97 });
   const pdf = await makePdf(outDir);
   const deck = slides ? await addSlides(outDir, scaled(70, 0.3)) : {};
@@ -415,7 +439,7 @@ function runSmokeTest() {
       };
       await wait(1500);
       await shot('1-record');
-      await js("document.querySelector('#consent').click(); if (!document.querySelector('#rec-slides').checked) document.querySelector('#rec-slides').click(); document.querySelector('#rec-title').value = 'Smoke test';");
+      await js("document.querySelector('#consent').click(); for (const box of ['#rec-slides', '#rec-check']) if (!document.querySelector(box).checked) document.querySelector(box).click(); document.querySelector('#rec-title').value = 'Smoke test';");
       const mode = process.env.LNC_SMOKE_MIC || 'hotkey';
       await js(`document.querySelector('input[name=mic][value=${mode}]').click()`);
       await js("document.querySelector('#rec-start').click()");
@@ -495,12 +519,21 @@ function runSmokeTest() {
       if (!quiet || quietBar[0] !== quiet || (bar && (quietBar[1] <= BAR.height || miniBar.getSize()[1] >= quietBar[1]))) throw new Error('the sound warning did not show');
       const stoppedAt = await clock();
       await js("document.querySelector('#rec-stop').click()");
+      let asked = 0;
       for (let i = 0; i < 480; i++) {
+        if (!asked && await js("!document.querySelector('#slide-check').classList.contains('hidden')")) {
+          asked = await js("document.querySelectorAll('#slide-pick img').length");
+          await wait(300);
+          await shot('2h-check-slides');
+          await js("document.querySelector('#slide-go').click()");
+        }
         const done = await js("!document.querySelector('#prog-done').classList.contains('hidden') || !document.querySelector('#prog-close').classList.contains('hidden')");
         if (done) break;
         await wait(250);
       }
       await shot('3-done');
+      console.log(`SMOKE slide check asked=${asked}`);
+      if (!asked) throw new Error('the slides were not shown for a check');
       const title = await js("document.querySelector('#prog-title').textContent");
       const step = await js("document.querySelector('#prog-step').textContent");
       const log = await js("Array.from(document.querySelectorAll('#prog-log li')).map(l => l.textContent).join('\\n')");
@@ -856,9 +889,9 @@ ipcMain.on('rec:state', (_e, st) => {
   if (changed && store && store.rec) setTrayRecording(true);
 });
 
-ipcMain.handle('notes:make', async (_e, { inputs, title, slides }) => {
+ipcMain.handle('notes:make', async (_e, { inputs, title, slides, check }) => {
   try {
-    const result = await makeNotes(inputs, title, Boolean(slides));
+    const result = await makeNotes(inputs, title, Boolean(slides), Boolean(check));
     // A recording remembers that its notes were made, for the "My notes" list.
     for (const input of inputs) store.markNotesMade(input, result && result.outDir);
     return { ok: true, result };
@@ -973,7 +1006,10 @@ ipcMain.handle('item:remove', async (_e, folder, what) => {
     return { ok: false, error: `Could not remove it: ${e.message}` };
   }
 });
-ipcMain.handle('notes:cancel', () => { const a = cancelCapture(); const b = engine.cancel(); return a || b; });
+ipcMain.handle('notes:cancel', () => {
+  if (slideCheck) slideCheck.cancel();
+  const a = cancelCapture(); const b = engine.cancel(); return a || b;
+});
 ipcMain.handle('notes:pdfAgain', async (_e, folder) => {
   const pdf = path.join(folder, 'notes.pdf');
   try {
