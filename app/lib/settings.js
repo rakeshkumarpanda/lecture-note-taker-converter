@@ -27,6 +27,7 @@ const DEFAULTS = {
   boardCapture: true,           // also save full boards (handwriting, drawn diagrams)
   makeSlides: false,            // also make teaching slides with every new set of notes
   checkSlides: false,           // show the slide pictures before the AI writes
+  localOnly: false,             // never send anything to an AI on the internet
   customInstructions: '',
   apiKeyEnc: '',
   geminiKeyEnc: '',
@@ -99,6 +100,7 @@ class Settings {
       ollama_think: d.ollamaThink,
       anthropic_model: d.anthropicModel || 'claude-sonnet-5-5',
       anthropic_effort: d.anthropicEffort,
+      local_only: Boolean(d.localOnly),
       depth: d.depth,
       notes_language: d.notesLanguage,
       language: d.spokenLanguage,

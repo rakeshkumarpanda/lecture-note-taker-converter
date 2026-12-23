@@ -135,7 +135,8 @@ def cmd_ask(args) -> int:
     writer = llm.FallbackWriter(chain)
     answer = writer.generate(lambda mode: llm.Request(prompts.ask_prompt(args.question, notes, transcript), [], folder))
     if not answer:
-        msg = "No AI is available to answer. Sign in to Claude Code or start Ollama."
+        msg = ("No AI on this computer is ready to answer. Set up the free local AI in Settings." if s.local_only
+               else "No AI is available to answer. Open Settings and connect one.")
         print(json.dumps({"type": "error", "message": msg}) if args.json else msg)
         return 3
     with open(folder / "questions_and_answers.md", "a", encoding="utf-8") as fh:
@@ -195,7 +196,7 @@ def cmd_doctor(args) -> int:
     ais = {}
     for name in ("claude-code", "chatgpt", "gemini", "ollama", "anthropic-api"):
         be = llm.BACKENDS[name](s)
-        ok, why = be.available()
+        ok, why = (False, "not used, because only this computer may be used") if s.local_only and not be.on_this_computer else be.available()
         ais[name] = {"ready": ok, "detail": why, "label": be.label}
     report["ai"] = ais
     if args.json:

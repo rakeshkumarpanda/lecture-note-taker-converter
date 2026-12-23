@@ -55,16 +55,17 @@ async function refreshBadge() {
   }
   const ai = r.report.ai;
   const settings = await api.getSettings();
-  const order = settings.backend === 'auto' ? AI_ORDER : [settings.backend];
+  const order = settings.localOnly ? ['ollama'] : settings.backend === 'auto' ? AI_ORDER : [settings.backend];
+  const only = settings.localOnly ? 'Only on this computer: ' : 'Notes AI: ';
   const first = order.find((k) => ai[k] && ai[k].ready);
   if (settings.backend === 'none') {
-    badge.textContent = 'Notes AI: off'; badge.className = 'badge warn';
+    badge.textContent = `${only}off`; badge.className = 'badge warn';
   } else if (first) {
-    badge.textContent = 'Notes AI: ' + AI_CARDS.find((c) => c.key === first).short;
+    badge.textContent = only + AI_CARDS.find((c) => c.key === first).short;
     badge.className = 'badge ok';
     badge.title = ai[first].label + ' ' + ai[first].detail;
   } else {
-    badge.textContent = 'No AI found: basic notes only';
+    badge.textContent = settings.localOnly ? 'Only on this computer: no AI yet' : 'No AI found: basic notes only';
     badge.className = 'badge warn';
     badge.title = Object.values(ai).map((a) => `${a.label}: ${a.detail}`).join('\n');
   }
@@ -77,17 +78,26 @@ async function refreshBadge() {
 
 // ------------------------------------------------------------ AI accounts
 const AI_ORDER = ['claude-code', 'chatgpt', 'gemini', 'ollama', 'anthropic-api'];
+// Three equal ways to get an AI. Each card says what the notes are like, what it costs and where the lecture goes.
+const AI_GROUPS = [
+  { title: 'Sign in with a plan you pay for', keys: ['claude-code', 'chatgpt'],
+    note: 'No extra cost, but each plan has a limit on how much you can use. A long class can use a good part of it.' },
+  { title: 'Use a key', keys: ['gemini', 'anthropic-api'],
+    note: 'A key is a long password from the AI company. It works without a plan. The key is stored encrypted on this computer.' },
+  { title: 'Run it on this computer', keys: ['ollama'],
+    note: 'Free and private. Nothing from your lecture leaves this computer.' },
+];
 const AI_CARDS = [
-  { key: 'claude-code', tool: 'claude', title: 'Claude', short: 'Claude (subscription)',
-    about: 'Uses your Claude Pro or Max plan. Best for deep notes and maths.' },
-  { key: 'chatgpt', tool: 'codex', title: 'ChatGPT', short: 'ChatGPT (subscription)',
-    about: 'Uses your ChatGPT Plus, Pro, Business or Edu plan.' },
-  { key: 'gemini', tool: 'gemini', title: 'Gemini', short: 'Gemini (Google)',
-    about: 'Uses your Google account. Free use each day, more with Google AI Pro.' },
-  { key: 'ollama', tool: 'ollama', title: 'Free local AI', short: 'Free local AI',
-    about: 'Runs on this computer with Ollama. Free and private, but slower and simpler notes.' },
-  { key: 'anthropic-api', tool: null, title: 'Claude API key', short: 'Claude API',
-    about: 'Pay per use with a key from console.anthropic.com. Most people do not need this.' },
+  { key: 'claude-code', tool: 'claude', title: 'Claude', short: 'Claude (plan)',
+    about: 'Claude Pro or Max plan. Best for deep notes and maths. Your lecture text and slides go to Anthropic.' },
+  { key: 'chatgpt', tool: 'codex', title: 'ChatGPT', short: 'ChatGPT (plan)',
+    about: 'ChatGPT Plus, Pro, Business or Edu plan. Strong notes. Your lecture text and slides go to OpenAI.' },
+  { key: 'gemini', tool: 'gemini', title: 'Gemini', short: 'Gemini (key)',
+    about: 'The key is free, with a daily limit. Good notes. With a free key Google may use what you send to improve its products, and people may read it. Do not use it for private classes.' },
+  { key: 'anthropic-api', tool: null, title: 'Claude key', short: 'Claude (key)',
+    about: 'You pay Anthropic for what you use. As a rough guess, US$1 to US$2 for a one hour class with Sonnet and deep notes. Same quality as the plan.' },
+  { key: 'ollama', tool: 'ollama', title: 'Free local AI', short: 'Free local AI', local: true,
+    about: 'Uses Ollama. Slower, with simpler notes and more mistakes in maths and proofs. Works best with 16 GB of memory or a graphics card.' },
 ];
 const aiBusy = new Set();
 // Where each AI keeps its chosen model and effort in Settings.
@@ -185,6 +195,7 @@ async function testConnection(key, quiet = false) {
 // When Settings opens, the chosen AI is checked again if its last check is over 10 minutes old.
 async function autoCheckChosen() {
   const st = await api.getSettings();
+  if (st.localOnly) return;
   const card = AI_CARDS.find((c) => c.key === st.backend && c.tool && c.tool !== 'ollama');
   if (!card) return;
   const tools = await api.aiTools();
@@ -242,25 +253,30 @@ async function renderAiCards() {
     api.aiModels().catch(() => null)]);
   const ai = doc.ok ? doc.report.ai : {};
   const byTool = Object.fromEntries(tools.map((t) => [t.name, t]));
-  const build = (prefix) => AI_CARDS.map((c) => {
+  const locked = Boolean(settings.localOnly);
+  const card = (c, prefix) => {
     const st = ai[c.key] || { ready: false, detail: doc.ok ? 'unknown' : 'notes engine not ready' };
     // Only a copy set up by this app counts. Its sign-in belongs to this app.
     const installed = Boolean(c.tool && byTool[c.tool] && byTool[c.tool].installedByApp) || (!byTool[c.tool] && !/not installed/.test(st.detail));
     let state; let buttons = '';
     if (st.ready) state = '<span class="state ok">Ready</span>';
     else if (c.tool && byTool[c.tool] && !installed) state = '<span class="state">Not installed</span>';
-    else state = `<span class="state">${byTool[c.tool] ? 'Sign in needed' : 'Not set up'}</span>`;
+    else state = `<span class="state">${c.key === 'gemini' ? 'Key needed' : byTool[c.tool] ? 'Sign in needed' : 'Not set up'}</span>`;
     const busy = aiBusy.has(c.key);
     if (byTool[c.tool]) {
-      if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : 'Connect'}</button>`;
-      else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Waiting for sign in…' : 'Sign in'}</button>`;
+      if (!installed) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Connecting…' : c.key === 'gemini' ? 'Get a free key' : 'Connect'}</button>`;
+      else if (!st.ready) buttons += `<button class="primary" data-ai="login" data-key="${c.key}" ${busy ? 'disabled' : ''}>${busy ? 'Opening the page…' : c.key === 'gemini' ? 'Get a free key' : 'Sign in'}</button>`;
       if (busy && c.key !== 'gemini') buttons += `<button class="ghost login-cancel" data-tool="${c.tool}">Cancel</button>`;
-      else buttons += `<button class="link" data-ai="login" data-key="${c.key}">Switch account</button>`;
+      else buttons += `<button class="link" data-ai="login" data-key="${c.key}">${c.key === 'gemini' ? 'Change key' : 'Switch account'}</button>`;
       if (installed && !busy) buttons += `<button class="ghost" data-ai="test" data-key="${c.key}" ${conn[c.key] && conn[c.key].state === 'checking' ? 'disabled' : ''}>Test connection</button>`;
     } else if (c.key === 'ollama' && !st.ready) {
       buttons += `<button class="primary" data-ai="install" data-key="ollama" ${busy ? 'disabled' : ''}>${busy ? 'Downloading…' : 'Set up free AI'}</button>`;
     } else if (c.key === 'anthropic-api') {
       buttons += `<button class="ghost" data-ai="key" data-key="${c.key}">${settings.hasApiKey ? 'Change key' : 'Enter key'}</button>`;
+    }
+    if (locked && !c.local) {
+      return `<div class="ai-card off"><h4>${esc(c.title)} <span class="state">Off</span></h4>
+        <div class="muted small">Not used while only this computer is allowed.</div></div>`;
     }
     const chosen = settings.backend === c.key;
     buttons += chosen ? '<span class="chosen-tag">Chosen</span>'
@@ -277,11 +293,13 @@ async function renderAiCards() {
       ${c.key === 'gemini' && (geminiKeyOpen || (installed && !st.ready)) ? `<div class="gemini-key"><label class="small">Gemini key
         <input type="password" placeholder="Paste the key from Google AI Studio" autocomplete="off"></label>
         <button class="ghost gemini-key-save">Save key</button></div>` : ''}
-      <div class="actions">${buttons}</div>
-      ${c.key === 'gemini' && installed ? '<button class="link small alt-signin" data-ai="gemini-window" data-key="gemini">Or sign in with Google in a small window</button>' : ''}</div>`;
-  }).join('') + `<div class="ai-card ${settings.backend === 'auto' ? 'chosen' : ''}"><h4>Automatic</h4>
-      <div class="muted small">Uses the first ready AI in this order: Claude, ChatGPT, Gemini, free local AI, API key.</div>
-      <div class="actions">${settings.backend === 'auto' ? '<span class="chosen-tag">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div>`;
+      <div class="actions">${buttons}</div></div>`;
+  };
+  const build = (prefix) => AI_GROUPS.map((g) => `<div class="ai-group"><h4>${esc(g.title)}</h4><p class="muted small">${esc(g.note)}</p>
+    <div class="ai-cards">${g.keys.map((k) => card(AI_CARDS.find((c) => c.key === k), prefix)).join('')}</div></div>`).join('')
+    + `<div class="ai-group"><h4>Let the app choose</h4><div class="ai-cards"><div class="ai-card ${settings.backend === 'auto' ? 'chosen' : ''}"><h4>Automatic</h4>
+      <div class="muted small">${locked ? 'Uses the free local AI, the only one allowed now.' : 'Uses the first one that is ready, in this order: Claude, ChatGPT, Gemini, free local AI, Claude key.'}</div>
+      <div class="actions">${settings.backend === 'auto' ? '<span class="chosen-tag">Chosen</span>' : '<button class="ghost" data-ai="use" data-key="auto">Use this</button>'}</div></div></div></div>`;
   $('#ai-cards').innerHTML = build('s');
   $('#welcome-cards').innerHTML = build('w');
   $('#s-backend').value = settings.backend;
@@ -298,10 +316,6 @@ async function aiAction(action, key) {
     return;
   } else if (action === 'test') {
     await testConnection(key);
-  } else if (action === 'gemini-window') {
-    const r = await api.aiGeminiWindow();
-    if (r && r.error) aiLog(r.error);
-    else aiLog('When you have signed in, press Test on the Gemini card.');
   } else if (action === 'login' && key === 'gemini') {
     aiBusy.add(key); renderAiCards();
     try {
@@ -328,14 +342,11 @@ async function aiAction(action, key) {
       aiLog(`Sign in to ${card.title} in the browser window that opens, then come back here.`);
       const r = await api.aiLogin(card.tool);
       if (r && r.error) { aiLog(r.error); toast(r.error, 7000); return; }
-      if (key !== 'gemini') {
-        await api.setSettings({ backend: key });
-        if (r && r.ok) {
-          aiLog(`Signed in. Testing ${card.title}…`);
-          await testConnection(key);
-        }
+      await api.setSettings({ backend: key });
+      if (r && r.ok) {
+        aiLog(`Signed in. Testing ${card.title}…`);
+        await testConnection(key);
       }
-      else { aiLog('When you have signed in, press "Check again".'); await api.setSettings({ backend: key }); }
     } finally {
       aiBusy.delete(key);
     }
@@ -480,6 +491,7 @@ function recMode() {
 function applyRecMode() {
   const playback = recMode() === 'playback';
   $('#mic-options').classList.toggle('hidden', playback);
+  $('#consent-copy').classList.toggle('hidden', playback);
   $('#consent-text').textContent = playback
     ? 'I have the right to use this video for my own study notes.'
     : 'Everyone on this call knows it is being recorded, or I have the right to record it.';
@@ -992,6 +1004,7 @@ const FIELDS = ['backend', 'depth', 'notesLanguage', 'spokenLanguage', 'whisperM
 async function loadSettings() {
   const s = await api.getSettings();
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) el.value = s[f] || ''; }
+  $('#s-localOnly').checked = Boolean(s.localOnly);
   $('#s-includeTranscript').checked = Boolean(s.includeTranscript);
   $('#s-boardCapture').checked = s.boardCapture !== false;
   $$('.want-slides').forEach((c) => { c.checked = Boolean(s.makeSlides); });
@@ -1001,6 +1014,18 @@ async function loadSettings() {
   const micRadio = document.querySelector(`input[name=mic][value="${s.micMode || 'auto'}"]`);
   if (micRadio) micRadio.checked = true;
 }
+// The lock works at once, without Save, also for notes that are being made now.
+$('#s-localOnly').addEventListener('change', async (e) => {
+  await api.setSettings({ localOnly: e.target.checked });
+  toast(e.target.checked ? 'From now on nothing is sent to an AI on the internet.' : 'AI on the internet can be used again.', 5000);
+  await renderAiCards();
+  refreshBadge();
+});
+// A ready message for the meeting chat. It says where the lecture goes with the settings of this moment.
+$('#consent-copy').onclick = async () => {
+  await navigator.clipboard.writeText(consentMessage(await api.getSettings()));
+  toast('Copied. Paste it in the meeting chat before you start.', 5000);
+};
 $('#s-save').onclick = async () => {
   const patch = {};
   for (const f of FIELDS) { const el = $(`#s-${f}`); if (el) patch[f] = el.value.trim(); }

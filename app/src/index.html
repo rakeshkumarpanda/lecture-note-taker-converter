@@ -51,6 +51,7 @@
         </div>
         <label class="consent"><input id="consent" type="checkbox">
           <span id="consent-text">Everyone on this call knows it is being recorded, or I have the right to record it.</span></label>
+        <button id="consent-copy" class="link small">Copy a message for the meeting chat</button>
         <label class="check"><input id="rec-slides" type="checkbox" class="want-slides">
           <span>Also make teaching slides (PowerPoint, with animations). This takes longer and uses more of your AI plan.</span></label>
         <label class="check"><input id="rec-check" type="checkbox" class="want-check">
@@ -147,9 +148,12 @@
       <h2>Settings</h2>
       <div id="ai-section">
         <h3>Which AI writes your notes</h3>
-        <p class="muted small">Pick one and sign in with the account you already pay for. Nothing to type in a terminal.
+        <p class="muted small">There are three ways to get one. Each card says what the notes are like, what it costs and where your lecture goes.
           If the chosen AI is not ready, the app moves to the next one, and at the very end makes basic notes without AI.</p>
-        <div id="ai-cards" class="ai-cards"></div>
+        <label class="check lock"><input id="s-localOnly" type="checkbox">
+          <span><strong>Only on this computer.</strong> Nothing from your lectures is sent to an AI on the internet, also not when the local AI fails.
+            Use it for private classes. Video links and the speech model are still downloaded.</span></label>
+        <div id="ai-cards"></div>
         <pre id="ai-log" class="doctor hidden"></pre>
       </div>
       <h3 class="section-gap">More settings</h3>
@@ -159,7 +163,7 @@
             <option value="auto">Automatic: the first AI that is signed in</option>
             <option value="claude-code">Claude (your Claude subscription)</option>
             <option value="chatgpt">ChatGPT (your ChatGPT subscription)</option>
-            <option value="gemini">Gemini (your Google account)</option>
+            <option value="gemini">Gemini (your key)</option>
             <option value="ollama">Free local AI (Ollama)</option>
             <option value="anthropic-api">Claude API key</option>
             <option value="none">No AI (organised transcript only)</option>
@@ -301,9 +305,9 @@
     <div class="sheet-body wide">
       <h2 id="welcome-title">Welcome. Three quick steps and you are ready.</h2>
       <ol class="steps">
-        <li><strong>Pick the AI that writes your notes.</strong> Press Connect on the one you already pay for and sign in on the web page that opens.
-          No subscription? Choose Free local AI, or just carry on and the app makes basic notes.
-          <div id="welcome-cards" class="ai-cards"></div>
+        <li><strong>Pick the AI that writes your notes.</strong> Sign in with a plan you pay for, use a key, or run a free AI on this computer.
+          You can also carry on without one, and the app makes basic notes.
+          <div id="welcome-cards"></div>
           <pre id="welcome-log" class="doctor hidden"></pre></li>
         <li id="welcome-perm"><strong>Allow screen recording.</strong> <span id="welcome-perm-text" class="muted"></span>
           <button id="welcome-perm-btn" class="ghost hidden">Open the setting</button></li>
@@ -335,6 +339,7 @@
   <script src="recorder.js"></script>
   <script src="soundwatch.js"></script>
   <script src="receipt.js"></script>
+  <script src="consent.js"></script>
   <script src="renderer.js"></script>
   <script src="slidecheck.js"></script>
   <script src="courses.js"></script>

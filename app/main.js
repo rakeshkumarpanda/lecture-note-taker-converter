@@ -586,6 +586,23 @@ function runSmokeTest() {
       const quiz = await js(`api.quizFile(${JSON.stringify(saved.folder)}, 'gift')`);
       console.log(`SMOKE course pdf=${course.pdf} stale=${course.stale} quiz=${quiz.ok} ${quiz.error || ''}`);
       ok = ok && Boolean(course.pdf) && !course.stale && quiz.ok && fs.readFileSync(quiz.file, 'utf8').includes('\\\\(c^2');
+      // The lock switches every AI on the internet off, at once.
+      await js("document.querySelector('[data-tab=settings]').click()");
+      await wait(4000);
+      const tall = win.getSize();
+      win.setSize(1180, 1000);
+      await wait(400);
+      await shot('7-settings');
+      await js("document.querySelector('#s-localOnly').click()");
+      for (let i = 0; i < 40 && (await js("document.querySelectorAll('#ai-cards .ai-card.off').length")) !== 4; i++) await wait(250);
+      await wait(1500);
+      await shot('7b-locked');
+      const [off, badge] = await js("[document.querySelectorAll('#ai-cards .ai-card.off').length, document.querySelector('#ai-badge').textContent]");
+      const lockFile = JSON.parse(fs.readFileSync(engine.writeSettings(), 'utf8')).local_only;
+      await js("document.querySelector('#s-localOnly').click()");
+      win.setSize(...tall);
+      console.log(`SMOKE lock off cards=${off} badge="${badge}" engine=${lockFile}`);
+      ok = ok && off === 4 && lockFile && badge.startsWith('Only on this computer');
       ok = (await smokeViewers(lib[0], js, wait)) && ok;
       console.log(ok ? `SMOKE PASS ${lib[0].pdf}` : 'SMOKE FAIL');
       app.exit(ok ? 0 : 1);
@@ -642,6 +659,7 @@ ipcMain.handle('settings:get', () => settings.publicView());
 ipcMain.handle('settings:set', (_e, patch) => {
   const v = settings.update(patch || {});
   if (patch && 'pythonPath' in patch) engine.resetPython();
+  if (patch && 'localOnly' in patch) engine.writeSettings();
   return v;
 });
 
@@ -661,7 +679,8 @@ async function pullOllamaModel() {
     shell.openExternal('https://ollama.com/download');
     return { ok: false, error: 'Install Ollama from the page that just opened, start it, then press this button again.' };
   }
-  const model = settings.data.ollamaModel || OLLAMA_MODEL;
+  const chosen = settings.data.ollamaModel;
+  const model = chosen && !(settings.data.localOnly && /cloud$/i.test(chosen)) ? chosen : OLLAMA_MODEL;
   send('ai:log', { name: 'ollama', line: `Downloading ${model}. This is a few GB and can take a while.` });
   const res = await fetch(`${OLLAMA}/api/pull`, { method: 'POST', body: JSON.stringify({ model, stream: true }) });
   const reader = res.body.getReader();
@@ -711,15 +730,11 @@ ipcMain.handle('ai:test', async (_e, name) => {
   }
   return tools.test(name, extra);
 });
-// Gemini signs in on the web: Google AI Studio gives a free key in the browser.
+// Google AI Studio gives a free Gemini key in the browser.
 ipcMain.handle('ai:geminiWeb', async () => {
   if (!tools.locate('gemini')) await tools.install('gemini', (line) => send('ai:log', { name: 'gemini', line }));
   shell.openExternal('https://aistudio.google.com/apikey');
   return true;
-});
-ipcMain.handle('ai:geminiWindow', async () => {
-  try { return { ok: await tools.login('gemini', (line) => send('ai:log', { name: 'gemini', line })) }; }
-  catch (e) { return { ok: false, error: e.message }; }
 });
 // Some computers reach the internet only through a proxy set in system settings.
 // The browser part of the app follows it by itself, the AI tools do not, so it is
@@ -753,6 +768,7 @@ const EFFORTS = {
 const effortList = (keys) => keys.filter((k) => EFFORTS[k]).map((id) => ({ id, label: EFFORTS[id] }));
 let modelCache = null;
 async function listChatgptModels() {
+  if (settings.data.localOnly) return null;
   // Installed by the app, or already on this computer.
   const loc = tools.locate('codex') || { cmd: ['codex'], env: {} };
   return new Promise((resolve) => {
@@ -771,7 +787,9 @@ async function listChatgptModels() {
 async function listOllamaModels() {
   try {
     const r = await fetch(`${OLLAMA}/api/tags`);
-    return (await r.json()).models.map((m) => ({ id: m.name, label: m.name }));
+    // With the lock on, models that run on Ollama's own servers are left out, as the engine does.
+    return (await r.json()).models.filter((m) => !settings.data.localOnly || !(m.remote_host || /cloud$/i.test(m.name)))
+      .map((m) => ({ id: m.name, label: m.name }));
   } catch (_) { return []; }
 }
 ipcMain.handle('ai:models', async (_e, fresh) => {
@@ -797,8 +815,8 @@ ipcMain.handle('ai:models', async (_e, fresh) => {
       efforts: [{ id: 'on', label: 'Thinking on (better, slower)' }, { id: 'off', label: 'Thinking off (faster)' }],
     },
     'anthropic-api': {
-      models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' }, { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-        { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
+      models: [{ id: 'claude-fable-5-2', label: 'Fable 5.2 (most capable)' }, { id: 'claude-opus-5-6', label: 'Opus 5.6' },
+        { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6' }, { id: 'claude-haiku-5-5', label: 'Haiku 5.5 (cheapest)' }],
       efforts: effortList(['low', 'medium', 'high', 'max']),
     },
   };
